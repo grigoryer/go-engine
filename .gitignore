@@ -14,6 +14,7 @@ __pycache__/
 # Training artifacts
 /network/data/
 /network/weights/
+/network/logs/
 
 # macOS
 .DS_Store
