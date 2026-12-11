@@ -1,0 +1,19 @@
+# CMake / C++
+build/
+*.o
+*.obj
+
+# Development tools
+.cache/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Training artifacts
+/network/data/
+/network/weights/
+
+# macOS
+.DS_Store
