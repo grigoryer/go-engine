@@ -1,12 +1,20 @@
+from pathlib import Path
+
 import torch
 from torch import nn
-from network.policy import GoNetwork
-from network.clean_data import DEFAULT_TEST_BIN_PATH, DEFAULT_TRAIN_BIN_PATH, GoDataset
 from torch.utils.data import DataLoader
+
+if __package__:
+    from .clean_data import DEFAULT_TEST_BIN_PATH, DEFAULT_TRAIN_BIN_PATH, GoDataset
+    from .models.policy import GoNetwork
+else:
+    from clean_data import DEFAULT_TEST_BIN_PATH, DEFAULT_TRAIN_BIN_PATH, GoDataset
+    from models.policy import GoNetwork
 
 
 BATCH_SIZE = 256
-VALUE_LOSS_WEIGHT = 1.0
+VALUE_LOSS_WEIGHT = 1.5
+WEIGHTS_PATH = Path(__file__).resolve().parent / "weights" / "12-10-150%"
 
 # single epoch
 def train_loop(dataloader: DataLoader, model: GoNetwork, optimizer, policy_loss_fn, value_loss_fn):
@@ -83,7 +91,7 @@ def main():
     device = torch.accelerator.current_accelerator(check_available=True) or torch.device("cpu")
 
     print(device)
-    model = GoNetwork(16, 32, device)
+    model = GoNetwork(device=device)
     model = torch.compile(model)
     torch.backends.cudnn.benchmark = True
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -95,7 +103,8 @@ def main():
         train_loop(train_dataloader, model, optimizer, policy_loss_fn, value_loss_fn)
         test_loop(test_dataloader, model, policy_loss_fn, value_loss_fn)
         if (t + 1) % 10 == 0 or t + 1 == epochs:
-            torch.save(model, "/home/arsen/grisha/go_engine/network/src/network/weights/12-09")
+            WEIGHTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(model, WEIGHTS_PATH)
 
     print("Done!")
 

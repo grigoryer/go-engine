@@ -11,9 +11,10 @@ from torch.utils.data import Dataset
 
 BOARD_SIZE = 9
 PASS_INDEX = BOARD_SIZE * BOARD_SIZE
-DEFAULT_SGF_DIR = Path(__file__).resolve().parent / "data" / "9x9"
-DEFAULT_TRAIN_BIN_PATH = DEFAULT_SGF_DIR.parent / "go_9x9_train.bin"
-DEFAULT_TEST_BIN_PATH = DEFAULT_SGF_DIR.parent / "go_9x9_test.bin"
+_DATA_DIR = Path(__file__).resolve().parent / "data"
+DEFAULT_SGF_DIR = _DATA_DIR / "raw" / "9x9"
+DEFAULT_TRAIN_BIN_PATH = _DATA_DIR / "go_9x9_train.bin"
+DEFAULT_TEST_BIN_PATH = _DATA_DIR / "go_9x9_test.bin"
 TEST_FRACTION = 0.1
 SPLIT_SEED = 42
 _BOARD_BYTES = 2 * PASS_INDEX

@@ -8,10 +8,10 @@ class PolicyBlock(nn.Module):
     def __init__(self, in_channels, out_channels, device):
         super().__init__()
 
-        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1, device=device)
+        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1, device=device, bias=False)
         self.bn1 = nn.BatchNorm2d(out_channels, device=device)
 
-        self.conv2 = nn.Conv2d(in_channels, out_channels, 3, padding=1, device=device)
+        self.conv2 = nn.Conv2d(in_channels, out_channels, 3, padding=1, device=device, bias=False)
         self.bn2 = nn.BatchNorm2d(out_channels, device=device)
 
         # 1x1 kernel to mix the channels
@@ -36,7 +36,7 @@ class GoNetwork(nn.Module):
 
     def gen_stem(self, num_channels, device):
         return nn.Sequential(
-            nn.Conv2d(2, num_channels, kernel_size=5, stride=1, padding=2, device=device),
+            nn.Conv2d(2, num_channels, kernel_size=5, stride=1, padding=2, device=device, bias=False),
             nn.BatchNorm2d(num_channels, device=device),
             nn.ReLU())
 
