@@ -1,73 +1,112 @@
-
-
-
-
-
 constexpr int KERNEL_SIZE = 3;
+constexpr int CHANNEL_COUNT = 16;
+constexpr int BOARD_SIZE = 9;
 
-__constant__ float kernel[KERNEL_SIZE][KERNEL_SIZE];
-
+// for 16 channels each it will be 2k for each layer.
+// Output channel, input channel, hieght, width
+__constant__ float body_filters[CHANNEL_COUNT][CHANNEL_COUNT][KERNEL_SIZE][KERNEL_SIZE];
 
 // load tile into shared, halo cells cached
+
+// multi channel
+// spawn output channel x board size threads. each will compute there own. 
+// each thread wil need to do 256 convolutions themselves.
+// filters always same so they will always essetnially stay in constant cache memory (BIG SAVE)
+// in each tile rn, we oad 
+
 template<int tile_size>
-__global__ void ConvFilter(float* I, float* P, int r, int height, int width)
+__global__ void ConvLayer(float* I, float* P, int r, const int board_height, const int board_width)
 {   
-    // load tile into shared mem
-    __shared__ float tile_s[tile_size][tile_size];
-
-    // global variables, in the matrix
-    int x = blockDim.x * blockIdx.x + threadIdx.x;
+    // global variables
     int y = blockDim.y * blockIdx.y + threadIdx.y;
+    int x = blockDim.x * blockIdx.x + threadIdx.x;
+    int channel_offset = 0; 
+    const int filter_id = blockIdx.z;
+    const int board_size = board_height * board_width;
+    const bool valid = x < board_width && y < board_height;
    
-    if (y < height && x < width)
-    {
-        tile_s[threadIdx.y][threadIdx.x] = I[y * width + x];
-    }
-    else
-    {
-       tile_s[threadIdx.y][threadIdx.x] = 0.0f;
-    }
-
-    __syncthreads();
+    __shared__ float tile_s[tile_size][tile_size];
     
-    if (x >= width || y >= height)
-        return;
-
     float p_val = 0.0f;
-
-    for (int row = -r;  row <= r; row++)
+    // Slide across channels into z directions
+    for (int channel_id{}; channel_id < CHANNEL_COUNT; channel_id++)
     {
-        if (row + y < 0 || row + y >= height) { continue; }
-        for (int col = -r; col <= r; col++)
+        // load tile into shared mem
+        // each thread loads itself if inside board bounds, else 0
+        if (valid)
         {
-            if (col + x < 0 || col + x >= width) { continue; }
-            
-            float input_val;
-
-            int local_x = threadIdx.x + col;
-            int local_y = threadIdx.y + row;
-
-            // if idx is in shared mem grab it if its halo cell load from global
-            if (local_x >= 0 && local_x < tile_size &&
-                local_y >= 0 && local_y < tile_size)
+            tile_s[threadIdx.y][threadIdx.x] = I[channel_offset + (y * board_width + x)];
+        }
+        else
+        {
+            tile_s[threadIdx.y][threadIdx.x] = 0.0f;
+        }
+    
+        __syncthreads();
+        
+        if (valid)
+        {
+            // threads are no legal they can all perform a convolution.
+            for (int row = -r;  row <= r; row++)
             {
-                input_val = tile_s[local_y][local_x];
+                // skip rows too far .
+                if (row + y < 0 || row + y >= board_height) { continue; }
+                for (int col = -r; col <= r; col++)
+                {
+                    // skip columns to far out.
+                    if (col + x < 0 || col + x >= board_width) { continue; }
+                    
+                    float input_val;
+        
+                    // Local varaibles, for finding the neighor in tile.
+                    int local_x = threadIdx.x + col;
+                    int local_y = threadIdx.y + row;
+        
+                    // if idx is in shared mem grab it if its halo cell load from global
+                    if (local_x >= 0 && local_x < tile_size &&
+                        local_y >= 0 && local_y < tile_size)
+                    {
+                        input_val = tile_s[local_y][local_x];
+                    }
+                    else
+                    {
+                        input_val = I[channel_offset + ((y + row) * board_width + (x + col))];
+                    }
+        
+                    p_val += input_val * body_filters[filter_id][channel_id][row + r][col + r]; 
+                }
             }
-            else
-            {
-                input_val = I[(y + row) * width + (x + col)];
-            }
-
-            p_val += kernel[row + r][col + r] * input_val;
-        }  
+        }
+        __syncthreads();
+        channel_offset += board_size;
     }
 
-    P[y * width + x] = p_val;
+    if (valid)
+    {
+        P[(blockIdx.z * board_size) + (y * board_width + x)] = p_val;
+    }
 }
 
 
 
+/*
+NOTES 
+
+can only paralize width wise not depth wise, each layer must be at occupancy.
+
+RTX5090 ca
+Constant cache per SM	8 KB
+Constant memory address space	64 KB
+Unified L1/shared memory per SM	128 KB
+L2 cache (GPU-wide)	96 MB
 
 
+Can probably load entire weights into memory at once, params is 267,731 * 4 or 1MEGA BYTE TOTAL so should be no problem. 
 
 
+flow is like this for body.
+want to do inference one layer at a time for now that is 16 input and 16 output channels.
+at each point we can linearize the layer into -> BOARD_SIZE * BOARD_SIZE * OUTPUT_CHANNELS.
+We can load all 16 channels into constantmemory  
+
+*/

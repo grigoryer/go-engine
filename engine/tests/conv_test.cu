@@ -1,3 +1,4 @@
+
 #include "../src/inference.cu"
 #include <iostream>
 #include <vector>
@@ -10,34 +11,46 @@ __global__ void ConvReference(
     int x = blockDim.x * blockIdx.x + threadIdx.x;
     int y = blockDim.y * blockIdx.y + threadIdx.y;
 
+    int filter_id = blockIdx.z;
+    int board_size = height * width;
+
     if (x >= width || y >= height)
         return;
 
     float sum = 0.0f;
 
-    for (int row = -1; row <= 1; ++row)
+    for (int channel_id = 0;
+         channel_id < CHANNEL_COUNT;
+         ++channel_id)
     {
-        for (int col = -1; col <= 1; ++col)
+        for (int row = -1; row <= 1; ++row)
         {
-            int iy = y + row;
-            int ix = x + col;
-
-            if (iy >= 0 && iy < height &&
-                ix >= 0 && ix < width)
+            for (int col = -1; col <= 1; ++col)
             {
-                sum += I[iy * width + ix] *
-                       kernel[row + 1][col + 1];
+                int iy = y + row;
+                int ix = x + col;
+
+                if (iy >= 0 && iy < height &&
+                    ix >= 0 && ix < width)
+                {
+                    sum +=
+                        I[channel_id * board_size +
+                          iy * width + ix] *
+                        body_filters[filter_id][channel_id]
+                                    [row + 1][col + 1];
+                }
             }
         }
     }
 
-    P[y * width + x] = sum;
+    P[filter_id * board_size + y * width + x] = sum;
 }
 
 template<int tile_size>
 void RunTest(int height, int width)
 {
-    int size = height * width;
+    int board_size = height * width;
+    int size = board_size * CHANNEL_COUNT;
     size_t bytes = size * sizeof(float);
 
     std::vector<float> I(size);
@@ -50,13 +63,18 @@ void RunTest(int height, int width)
     for (auto& val : I)
         val = dist(gen);
 
-    float filter[3][3];
+    float filters[CHANNEL_COUNT][CHANNEL_COUNT]
+                 [KERNEL_SIZE][KERNEL_SIZE];
 
-    for (auto& row : filter)
-        for (auto& val : row)
-            val = dist(gen);
+    for (auto& output_channel : filters)
+        for (auto& input_channel : output_channel)
+            for (auto& row : input_channel)
+                for (auto& val : row)
+                    val = dist(gen);
 
-    cudaMemcpyToSymbol(kernel, filter, sizeof(filter));
+    cudaMemcpyToSymbol(
+        body_filters, filters, sizeof(filters)
+    );
 
     float *d_I, *d_P, *d_expected;
 
@@ -64,12 +82,16 @@ void RunTest(int height, int width)
     cudaMalloc(&d_P, bytes);
     cudaMalloc(&d_expected, bytes);
 
-    cudaMemcpy(d_I, I.data(), bytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(
+        d_I, I.data(), bytes, cudaMemcpyHostToDevice
+    );
 
     dim3 block(tile_size, tile_size);
+
     dim3 grid(
         (width + tile_size - 1) / tile_size,
-        (height + tile_size - 1) / tile_size
+        (height + tile_size - 1) / tile_size,
+        CHANNEL_COUNT
     );
 
     // Reference
@@ -78,7 +100,7 @@ void RunTest(int height, int width)
     );
 
     // Warm-up
-    ConvFilter<tile_size><<<grid, block>>>(
+    ConvLayer<tile_size><<<grid, block>>>(
         d_I, d_P, 1, height, width
     );
 
@@ -86,6 +108,7 @@ void RunTest(int height, int width)
 
     // Benchmark optimized kernel
     cudaEvent_t start, stop;
+
     cudaEventCreate(&start);
     cudaEventCreate(&stop);
 
@@ -95,7 +118,7 @@ void RunTest(int height, int width)
 
     for (int i = 0; i < iterations; ++i)
     {
-        ConvFilter<tile_size><<<grid, block>>>(
+        ConvLayer<tile_size><<<grid, block>>>(
             d_I, d_P, 1, height, width
         );
     }
@@ -108,26 +131,54 @@ void RunTest(int height, int width)
     ms /= iterations;
 
     // Compare results
-    cudaMemcpy(P.data(), d_P, bytes, cudaMemcpyDeviceToHost);
-    cudaMemcpy(expected.data(), d_expected, bytes,
-               cudaMemcpyDeviceToHost);
+    cudaMemcpy(
+        P.data(), d_P, bytes, cudaMemcpyDeviceToHost
+    );
+
+    cudaMemcpy(
+        expected.data(), d_expected, bytes,
+        cudaMemcpyDeviceToHost
+    );
 
     int errors = 0;
+    float max_error = 0.0f;
 
     for (int i = 0; i < size; ++i)
     {
+        float error = std::abs(P[i] - expected[i]);
+
+        if (error > max_error)
+            max_error = error;
+
         if (!std::isfinite(P[i]) ||
             !std::isfinite(expected[i]) ||
-            std::abs(P[i] - expected[i]) > 1e-5f)
+            error > 1e-5f)
         {
             ++errors;
+
+            if (errors <= 3)
+            {
+                int channel = i / board_size;
+                int y = (i % board_size) / width;
+                int x = i % width;
+
+                std::cout
+                    << "Mismatch: channel=" << channel
+                    << " y=" << y
+                    << " x=" << x
+                    << " | Got: " << P[i]
+                    << " | Expected: " << expected[i]
+                    << '\n';
+            }
         }
     }
 
     std::cout << "Image: " << height << "x" << width
+              << " | Channels: " << CHANNEL_COUNT
               << " | Tile: " << tile_size
               << " | " << (errors == 0 ? "PASS" : "FAIL")
               << " | Errors: " << errors
+              << " | Max error: " << max_error
               << " | Time: " << ms << " ms\n";
 
     cudaEventDestroy(start);
@@ -152,12 +203,19 @@ int main()
     RunTest<16>(1024, 1024);
     RunTest<32>(1024, 1024);
 
-    RunTest<8>(4096, 4096);
-    RunTest<16>(4096, 4096);
-    RunTest<32>(4096, 4096);
-
-    // go board sizes
+    // 9x9 Go
+    RunTest<4>(9, 9);
     RunTest<8>(9, 9);
+    RunTest<16>(9, 9);
+
+    // 13x13 Go
+    RunTest<4>(13, 13);
+    RunTest<8>(13, 13);
     RunTest<16>(13, 13);
+
+    // 19x19 Go
+    RunTest<4>(19, 19);
+    RunTest<8>(19, 19);
+    RunTest<16>(19, 19);
     RunTest<32>(19, 19);
 }
