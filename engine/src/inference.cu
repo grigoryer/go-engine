@@ -2,7 +2,7 @@ constexpr int KERNEL_SIZE = 3;
 constexpr int CHANNEL_COUNT = 16;
 constexpr int BOARD_SIZE = 9;
 
-// for 16 channels each it will be 2k for each layer.
+// for 16 channels each it will be 2KB (3x3 * 16x16) for each layer.
 // Output channel, input channel, hieght, width
 __constant__ float body_filters[CHANNEL_COUNT][CHANNEL_COUNT][KERNEL_SIZE][KERNEL_SIZE];
 
@@ -12,17 +12,28 @@ __constant__ float body_filters[CHANNEL_COUNT][CHANNEL_COUNT][KERNEL_SIZE][KERNE
 // spawn output channel x board size threads. each will compute there own. 
 // each thread wil need to do 256 convolutions themselves.
 // filters always same so they will always essetnially stay in constant cache memory (BIG SAVE)
-// in each tile rn, we oad 
+
+
+// Batching 
+// pushing boards into zed direcions
+// I is now [BATCH][CHANNEL_COUNT][board_size][board_size]
+// O is now [BATCH][CHANNEL_COUNT][board_size][board_size]
+// we simply need to create an offset for the size of the boards * channel_count into the zed direction.
+// z is best direction since across channels we are not mixing and no need for boundary checks.
 
 template<int tile_size>
 __global__ void ConvLayer(float* I, float* P, int r, const int board_height, const int board_width)
 {   
     // global variables
-    int y = blockDim.y * blockIdx.y + threadIdx.y;
-    int x = blockDim.x * blockIdx.x + threadIdx.x;
-    int channel_offset = 0; 
-    const int filter_id = blockIdx.z;
     const int board_size = board_height * board_width;
+    const int y = blockDim.y * blockIdx.y + threadIdx.y;
+    const int x = blockDim.x * blockIdx.x + threadIdx.x;
+    const int board_id = blockIdx.z / CHANNEL_COUNT;
+    const int filter_id = blockIdx.z % CHANNEL_COUNT;
+
+    int channel_offset = 0; 
+    const int board_offset = board_id * CHANNEL_COUNT * board_size;  
+
     const bool valid = x < board_width && y < board_height;
    
     __shared__ float tile_s[tile_size][tile_size];
@@ -35,7 +46,7 @@ __global__ void ConvLayer(float* I, float* P, int r, const int board_height, con
         // each thread loads itself if inside board bounds, else 0
         if (valid)
         {
-            tile_s[threadIdx.y][threadIdx.x] = I[channel_offset + (y * board_width + x)];
+            tile_s[threadIdx.y][threadIdx.x] = I[board_offset + channel_offset + (y * board_width + x)];
         }
         else
         {
@@ -70,7 +81,7 @@ __global__ void ConvLayer(float* I, float* P, int r, const int board_height, con
                     }
                     else
                     {
-                        input_val = I[channel_offset + ((y + row) * board_width + (x + col))];
+                        input_val = I[board_offset + channel_offset + ((y + row) * board_width + (x + col))];
                     }
         
                     p_val += input_val * body_filters[filter_id][channel_id][row + r][col + r]; 
