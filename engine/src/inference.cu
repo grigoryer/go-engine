@@ -5,6 +5,7 @@ constexpr int BOARD_SIZE = 9;
 // for 16 channels each it will be 2KB (3x3 * 16x16) for each layer.
 // Output channel, input channel, hieght, width
 __constant__ float body_filters[CHANNEL_COUNT][CHANNEL_COUNT][KERNEL_SIZE][KERNEL_SIZE];
+__constant__ float batch_norm[CHANNEL_COUNT][CHANNEL_COUNT];
 
 // load tile into shared, halo cells cached
 
@@ -97,6 +98,57 @@ __global__ void ConvLayer(float* I, float* P, int r, const int board_height, con
         P[(blockIdx.z * board_size) + (y * board_width + x)] = p_val;
     }
 }
+
+
+__global__ void BatchNorm(float* O, float* scale, float* shift, int batch_size)
+{
+    int x = blockDim.x * blockIdx.x + threadIdx.x;
+    int y = blockDim.y * blockIdx.y + threadIdx.y;      
+    int z = blockDim.z * blockIdx.z + threadIdx.z;
+    int o_channel = z / CHANNEL_COUNT;
+
+    if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * CHANNEL_COUNT)
+    {
+        return;
+    }
+
+    O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] = (O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x]) * scale[o_channel] + shift[o_channel];
+}
+
+__global__ void ReLU(float* O, int batch_size)
+{
+    int x = blockDim.x * blockIdx.x + threadIdx.x;
+    int y = blockDim.y * blockIdx.y + threadIdx.y;      
+    int z = blockDim.z * blockIdx.z + threadIdx.z;
+
+    if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * CHANNEL_COUNT)
+    {
+        return;
+    }
+
+    if (O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] < 0)
+    {
+        O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] = 0;
+    }
+}
+
+
+// hadnles the calling of kerenls, loading weights for each block.
+// Current block structure is conv3x3 -> bn -> relu -> conv3x3 -> bn -> conv1x1 -> shortcut -> relu
+void ResidualBlock()
+{
+    // compute Bn1 stats
+
+    // compute Bn2 stats
+
+    // compute 
+};
+
+
+
+
+
+
 
 
 
