@@ -9,22 +9,26 @@ import torch
 from torch.utils.data import Dataset
 
 
-BOARD_SIZE = 9
+if __package__:
+    from .constants import BOARD_SIZE
+else:
+    from constants import BOARD_SIZE
+
 PASS_INDEX = BOARD_SIZE * BOARD_SIZE
 _DATA_DIR = Path(__file__).resolve().parent / "data"
-DEFAULT_SGF_DIR = _DATA_DIR / "raw" / "9x9"
-DEFAULT_TRAIN_BIN_PATH = _DATA_DIR / "go_9x9_train.bin"
-DEFAULT_TEST_BIN_PATH = _DATA_DIR / "go_9x9_test.bin"
+DEFAULT_SGF_DIR = _DATA_DIR / "raw" / f"{BOARD_SIZE}x{BOARD_SIZE}"
+DEFAULT_TRAIN_BIN_PATH = _DATA_DIR / f"go_{BOARD_SIZE}x{BOARD_SIZE}_train.bin"
+DEFAULT_TEST_BIN_PATH = _DATA_DIR / f"go_{BOARD_SIZE}x{BOARD_SIZE}_test.bin"
 TEST_FRACTION = 0.1
 SPLIT_SEED = 42
 _BOARD_BYTES = 2 * PASS_INDEX
 _TARGET_BYTES = 2
 _RECORD_SIZE = _BOARD_BYTES + _TARGET_BYTES + 1
-_BIN_HEADER = b"GO9PV01\n"
+_BIN_HEADER = f"GO{BOARD_SIZE}PV01\n".encode()
 _START_TURN = re.compile(rb"(?:^|,)\s*startTurnIdx=(\d+)(?:,|$)")
 _ZERO_WEIGHT = re.compile(rb"(?:^|\s)weight=0(?:\.0+)?(?=\s|$)")
 _GAME_HASH = re.compile(rb"(?:^|,)\s*gameHash=([^,\s]+)")
-_NINE_BY_NINE = re.compile(rb"SZ\[\s*\+?0*9\s*\]")
+_BOARD_SIZE_PATTERN = re.compile(rb"SZ\[\s*\+?0*" + str(BOARD_SIZE).encode() + rb"\s*\]")
 
 
 def _point_index(row: int, col: int) -> int:
@@ -103,7 +107,7 @@ def build_policy_bins(
                     print(f"Scanned {file_count:,} files; training/test positions: {counts}", flush=True)
                 data = path.read_bytes()
                 # Check the entire file so collections can still contain mixed board sizes.
-                if not _NINE_BY_NINE.search(data):
+                if not _BOARD_SIZE_PATTERN.search(data):
                     continue
                 for tree in sgf_grammar.parse_sgf_collection(data):
                     size = tree.sequence[0].get("SZ", [b"19"])[0]
@@ -150,11 +154,18 @@ class GoDataset(Dataset):
         return len(self._records)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        record = self._records[index]
-        board = record[:_BOARD_BYTES].reshape(2, BOARD_SIZE, BOARD_SIZE).float()
-        move_bytes = record[_BOARD_BYTES:-1].long()
-        move = move_bytes[0] | (move_bytes[1] << 8)
-        outcome = record[-1:].view(torch.int8).float()
+        return self._decode(self._records[index])
+
+    def tensors(self, device):
+        """Transfer the compact records once and decode the entire split."""
+        return self._decode(self._records.to(device))
+
+    @staticmethod
+    def _decode(record):
+        board = record[..., :_BOARD_BYTES].unflatten(-1, (2, BOARD_SIZE, BOARD_SIZE)).float()
+        move_bytes = record[..., _BOARD_BYTES:-1].long()
+        move = move_bytes[..., 0] | (move_bytes[..., 1] << 8)
+        outcome = record[..., -1:].view(torch.int8).float()
         return board, move, outcome
 
 
