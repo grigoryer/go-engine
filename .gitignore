@@ -15,6 +15,7 @@ __pycache__/
 /network/data/
 /network/weights/
 /network/logs/
+/engine/weights/
 
 # macOS
 .DS_Store

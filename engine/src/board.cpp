@@ -352,8 +352,8 @@ float Board::Score(float komi)
 {
     int black_area = 0;
     int white_area = 0;
-    std::array<bool, GRID_LENGTH * GRID_LENGTH> visited{};
-    std::array<int, GRID_LENGTH * GRID_LENGTH> region{};
+    std::array<bool, BOARD_SIZE * BOARD_SIZE> visited{};
+    std::array<int, BOARD_SIZE * BOARD_SIZE> region{};
 
     for (int index = 0; index < grid_.size(); ++index)
     {
@@ -418,9 +418,9 @@ bool Board::IsFinished()
 std::vector<int> Board::GetLegalMoves()
 {
     std::vector<int> moves;
-    moves.reserve(GRID_LENGTH * (GRID_LENGTH / 2));
+    moves.reserve(BOARD_SIZE * (BOARD_SIZE / 2));
     
-    for (int i{-1}; i < GRID_LENGTH * GRID_LENGTH; ++i)
+    for (int i{-1}; i < BOARD_SIZE * BOARD_SIZE; ++i)
     {
         if (MakeMove(i))
         {
@@ -446,9 +446,9 @@ std::vector<int> Board::GetLegalMoves()
 void Board::PrintGroups()
 {
     std::cout << "Group Ids\n";
-    for (int row{}; row < GRID_LENGTH; ++row)
+    for (int row{}; row < BOARD_SIZE; ++row)
     {
-        for (int col{}; col < GRID_LENGTH; ++col)
+        for (int col{}; col < BOARD_SIZE; ++col)
         {
             int group = groups_[GetIndex(row, col)];
 
@@ -473,9 +473,9 @@ void Board::PrintGroups()
 void Board::PrintLiberties()
 {
     std::cout << "Liberties\n";
-    for (int row{}; row < GRID_LENGTH; ++row)
+    for (int row{}; row < BOARD_SIZE; ++row)
     {
-        for (int col{}; col < GRID_LENGTH; ++col)
+        for (int col{}; col < BOARD_SIZE; ++col)
         {
             auto group_id = groups_[GetIndex(row, col)];
             auto liberties = group_id == -1 ? -1 : liberties_[group_id];
@@ -502,9 +502,9 @@ void Board::PrintLiberties()
 void Board::PrintBoard()
 {
     std::cout << "Board\n";
-    for (int row{}; row < GRID_LENGTH; ++row)
+    for (int row{}; row < BOARD_SIZE; ++row)
     {
-        for (int col{}; col < GRID_LENGTH; ++col)
+        for (int col{}; col < BOARD_SIZE; ++col)
         {
             auto type = grid_[GetIndex(row, col)];
 
@@ -529,11 +529,11 @@ void Board::PrintBoard()
 
 void PrintLegalMoves(std::vector<int>& moves)
 {
-    for (int i{}; i < GRID_LENGTH; i++)
+    for (int i{}; i < BOARD_SIZE; i++)
     {
-        for (int j{}; j < GRID_LENGTH; j++)
+        for (int j{}; j < BOARD_SIZE; j++)
         {
-            int id = i * GRID_LENGTH + j;
+            int id = i * BOARD_SIZE + j;
             char ch = '.';
 
             if (std::find(moves.begin(), moves.end(), id) != moves.end())

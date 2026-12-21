@@ -1,2 +1,8 @@
-constexpr int NN_DEPTH = 32; // residual depth.
-constexpr int NN_WIDTH = 16; // channel count at layer, currently no pooling or movement.
+#pragma once
+
+constexpr int NN_DEPTH = 32;
+constexpr int STEM_KERNEL_SIZE = 5;
+constexpr int KERNEL_SIZE = 3;
+constexpr int CHANNEL_COUNT = 16;
+constexpr int INPUT_CHANNEL = 2;
+constexpr int BOARD_SIZE = 9;

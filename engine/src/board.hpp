@@ -5,8 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
-
-static constexpr int GRID_LENGTH = 9;
+#include "global.hpp"
 
 enum class Stone : uint8_t
 {
@@ -35,7 +34,7 @@ enum class Status : uint8_t
 class Snapshot
 {
 public:
-    std::array<Stone, GRID_LENGTH * GRID_LENGTH> grid_;
+    std::array<Stone, BOARD_SIZE * BOARD_SIZE> grid_;
     Stone turn_;
 };
 
@@ -47,10 +46,10 @@ private:
     std::vector<Snapshot> history_;
     // board representation
     // ararys for keeping track of groups
-    std::array<Stone, GRID_LENGTH * GRID_LENGTH> grid_; // showing the occupancy
-    std::array<int, GRID_LENGTH * GRID_LENGTH> groups_; // grid showing each intersection group id. -1 means none.
-    std::array<int, GRID_LENGTH * GRID_LENGTH> liberties_; // array at index showing liberties of each group.
-    std::array<bool, GRID_LENGTH * GRID_LENGTH> seen_{};
+    std::array<Stone, BOARD_SIZE * BOARD_SIZE> grid_; // showing the occupancy
+    std::array<int, BOARD_SIZE * BOARD_SIZE> groups_; // grid showing each intersection group id. -1 means none.
+    std::array<int, BOARD_SIZE * BOARD_SIZE> liberties_; // array at index showing liberties of each group.
+    std::array<bool, BOARD_SIZE * BOARD_SIZE> seen_{};
     std::vector<std::pair<int, int>> review_groups_; // group id, idx.
     int latest_group_{};
 
@@ -64,23 +63,23 @@ private:
 
     static constexpr int GetIndex(int row, int col)
     {
-        return (row * GRID_LENGTH) + col;
+        return (row * BOARD_SIZE) + col;
     }
 
     template <typename Func>
     void ForEachNeighbor(int idx, Func func)
     {
-        int row = idx / GRID_LENGTH;
-        int col = idx % GRID_LENGTH;
+        int row = idx / BOARD_SIZE;
+        int col = idx % BOARD_SIZE;
 
         if (row > 0)
         {
-            func(idx - GRID_LENGTH);
+            func(idx - BOARD_SIZE);
         }
 
-        if (row + 1 < GRID_LENGTH)
+        if (row + 1 < BOARD_SIZE)
         {
-            func(idx + GRID_LENGTH);
+            func(idx + BOARD_SIZE);
         }
 
         if (col > 0)
@@ -88,7 +87,7 @@ private:
             func(idx - 1);
         }
 
-        if (col + 1 < GRID_LENGTH)
+        if (col + 1 < BOARD_SIZE)
         {
             func(idx + 1);
         }

@@ -105,7 +105,7 @@ __global__ void BatchNorm(float* O, float* scale, float* shift, int batch_size)
     int x = blockDim.x * blockIdx.x + threadIdx.x;
     int y = blockDim.y * blockIdx.y + threadIdx.y;      
     int z = blockDim.z * blockIdx.z + threadIdx.z;
-    int o_channel = z / CHANNEL_COUNT;
+    int o_channel = z % CHANNEL_COUNT;
 
     if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * CHANNEL_COUNT)
     {
