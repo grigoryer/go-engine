@@ -6,3 +6,5 @@ constexpr int KERNEL_SIZE = 3;
 constexpr int CHANNEL_COUNT = 16;
 constexpr int INPUT_CHANNEL = 2;
 constexpr int BOARD_SIZE = 9;
+constexpr int BATCH_SIZE = 64;
+constexpr int TILE_SIZE = 4;

@@ -5,53 +5,23 @@
 #include <cstddef>  // std::byte, std::to_integer
 #include <iomanip>  // std::hex
 #include <string>
-#include <cstdint>
+#include <memory>
+#include <optional>
+#include "loader.hpp"
 
-
-std::string DEFAULT_WEIGHTS = ""; // DEFAULT
-
-namespace GONN
-{
-    inline constexpr std::streamoff HEADER_SIZE = 48;
-    inline constexpr std::size_t MAGIC_SIZE = 4;
-    inline constexpr std::array<char, MAGIC_SIZE> MAGIC_KEY = {'G', 'O', 'N', 'N'};
+// #ifdef USE_CUDA
+//    // cuda shader here.
+#include "inference.cu"
+// #elif USE_METAL
+//     // cuda shader here.
+//     // metal should go here.
+// #else
+//     #error "No GPU backend selected"
+// #endif
     
-    struct SectionEntry
-    {
-        uint64_t offset;
-        uint64_t size;
-    };
 
-    inline constexpr std::size_t SECTION_COUNT = 4;
-    static_assert(sizeof(SectionEntry) == 16);
-
-    using SectionTable = std::array<SectionEntry, SECTION_COUNT>;
-}
-
-template<typename T>
-bool ReadBinary(std::istream& stream, T& value)
+[[nodiscard]] std::optional<GONN::SectionTable> GONN::ProcessNetworkHead(std::ifstream& weights)
 {
-    return static_cast<bool>(stream.read(reinterpret_cast<char*>(&value), sizeof(T)));
-}
-
-
-int main(int argc, char* argv[])
-{
-    std::string weight_path = DEFAULT_WEIGHTS;
-
-    if (argc > 1)
-    {
-        weight_path = argv[1];
-    }
-
-    // load weights
-    std::ifstream weights(weight_path, std::ios::binary | std::ios::in);
-    if (!weights) 
-    {
-        std::cerr << "Failed to open file\n";
-        return 1;
-    }
-
     // check magic
     std::array<char, GONN::MAGIC_SIZE> magic{};
     uint32_t format_version{};
@@ -67,8 +37,7 @@ int main(int argc, char* argv[])
     uint8_t dtype{};
     uint16_t section_count{};
     uint32_t table_offset{};
-    GONN::SectionTable sections{};
-
+    GONN::SectionTable section_table{}; 
 
 
     uint64_t read_errors = 0;
@@ -90,19 +59,17 @@ int main(int argc, char* argv[])
     if (read_errors != 0)
     {
         std::cerr << "Header read errors: 0x" << std::hex << read_errors << std::dec << '\n';
-        return 1;
+        return std::nullopt;
     }
 
     // ERROR CHECKS!
     // magic
-    for (size_t i{}; i < GONN::MAGIC_SIZE; i++)
+    if (magic != GONN::MAGIC_KEY) 
     {
-        if (magic[i] != GONN::MAGIC_KEY[i]) 
-        {
-            std::cerr << "Weights did not match magic";
-            return 1;
-        }
+        std::cerr << "Weights did not match magic";
+        return std::nullopt;;
     }
+
 
     read_errors |= uint64_t{nn_board_size != BOARD_SIZE} << 0;
     read_errors |= uint64_t{input_channels != INPUT_CHANNEL} << 1;
@@ -116,36 +83,36 @@ int main(int argc, char* argv[])
     if (read_errors)
     {
         std::cerr << "Incompatible network architecture: 0x" << std::hex << read_errors << std::dec << '\n';
-        return 1;
+        return std::nullopt;
     }
 
     if (conv_bias_on)
     {
         std::cerr << "Convolution bias must be disabled\n";
-        return 1;
+        return std::nullopt;
     }
 
     // table needs to be at 48, and not inside the header.
     if (table_offset != GONN::HEADER_SIZE)
     {
         std::cerr << "Invalid section table offset\n";
-        return 1;
+        return std::nullopt;
     }
 
     if (section_count != GONN::SECTION_COUNT)
     {
         std::cerr << "Unexpected section count\n";
-        return 1;
+        return std::nullopt;
     }
 
-    if (!ReadBinary(weights, sections))
+    if (!ReadBinary(weights, section_table))
     {
         std::cerr << "Failed to read section table\n";
-        return 1;
+        return std::nullopt;
     }
 
 
-    // Print 
+    // Checks passed print
     std::cout << "Neural Net Information\n";
     std::cout << "Magic:             ";
     for (char ch : magic) { std::cout << ch; }
@@ -175,17 +142,60 @@ int main(int argc, char* argv[])
         "Policy Head"
     };
 
-    std::cout << "\n=== Section Table ===\n";
+    std::cout << "\nSection Table \n";
 
-    for (std::size_t i = 0; i < sections.size(); ++i)
+    for (std::size_t i = 0; i < section_table.size(); ++i)
     {
         std::cout << section_names[i]
-                << " | Offset: " << sections[i].offset
-                << " | Size: " << sections[i].size
+                << " | Offset: " << section_table[i].offset
+                << " | Size: " << section_table[i].size
                 << " bytes\n";
     }
 
-
-
     std::cout << '\n';
+
+    return section_table;
+}
+
+
+
+int main(int argc, char* argv[])
+{
+    std::string weight_path = GONN::DEFAULT_WEIGHTS;
+
+    if (argc > 1)
+    {
+        weight_path = argv[1];
+    }
+
+    std::ifstream weights(weight_path, std::ios::binary);
+
+    if (!weights)
+    {
+        std::cerr << "Failed to open file\n";
+        return 1;
+    }
+
+    const auto section_table = GONN::ProcessNetworkHead(weights);
+
+    if (!section_table)
+    {
+        return 1;
+    }
+
+    const auto& sections = section_table.value();
+
+    const auto start = sections[GONN::STEM].offset;
+    const auto& last = sections[GONN::POLICY_HEAD];
+    
+    const auto total_bytes = last.offset + last.size - start;
+    
+    // when switching to c++20 make for_overwrites
+    auto weights_h = std::make_unique<float[]>(total_bytes / sizeof(float));
+
+    weights.seekg(start);
+    if (!weights.read(reinterpret_cast<char*>(weights_h.get()), total_bytes))
+    {
+        return 1;
+    }
 }
