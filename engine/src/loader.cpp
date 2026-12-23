@@ -11,7 +11,7 @@
 
 // #ifdef USE_CUDA
 //    // cuda shader here.
-#include "inference.cu"
+#include "inference.cuh"
 // #elif USE_METAL
 //     // cuda shader here.
 //     // metal should go here.
@@ -72,7 +72,7 @@
 
 
     read_errors |= uint64_t{nn_board_size != BOARD_SIZE} << 0;
-    read_errors |= uint64_t{input_channels != INPUT_CHANNEL} << 1;
+    read_errors |= uint64_t{input_channels != INPUT_CHANNELS} << 1;
     read_errors |= uint64_t{hidden_channels != CHANNEL_COUNT} << 2;
     read_errors |= uint64_t{nn_depth != NN_DEPTH} << 3;
     read_errors |= uint64_t{stem_kernel_size != STEM_KERNEL_SIZE} << 4;

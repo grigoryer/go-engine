@@ -13,9 +13,13 @@ private:
     float* buffer_b_;
     float* buffer_c_;
 
-    void Network::ResidualBlock(int layer);
+    void ResidualBlock(int layer);
+    void ForwardStem();
+    void ForwardPolicyHead();
+    void ForwardValueHead();
 
 public:
+
     Network(const GONN::SectionTable& sections, const std::unique_ptr<float[]>& weights_h, size_t total_bytes) 
     : sections_(sections)
     {
