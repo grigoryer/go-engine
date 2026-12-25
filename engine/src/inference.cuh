@@ -1,6 +1,7 @@
 #include "global.hpp"
 #include "loader.hpp"
 #include "memory"
+#include "array"
 
 
 class Network
@@ -12,13 +13,15 @@ private:
     float* buffer_a_;
     float* buffer_b_;
     float* buffer_c_;
-
+    
     void ResidualBlock(int layer);
     void ForwardStem();
     void ForwardPolicyHead();
     void ForwardValueHead();
-
+    
 public:
+    std::array<float, BATCH_SIZE> value_output_{};
+    std::array<float, BATCH_SIZE * (BOARD_SIZE * BOARD_SIZE + 1)> policy_output_{};
 
     Network(const GONN::SectionTable& sections, const std::unique_ptr<float[]>& weights_h, size_t total_bytes) 
     : sections_(sections)
@@ -32,7 +35,6 @@ public:
 
         cudaMalloc(&weights_d_, total_bytes);
         cudaMemcpy(weights_d_, weights_h.get(), total_bytes, cudaMemcpyHostToDevice);
-
 
         // Allocate space for the buffers.
         constexpr int buffer_size = BATCH_SIZE * CHANNEL_COUNT * BOARD_SIZE * BOARD_SIZE * sizeof(float);
@@ -52,6 +54,9 @@ public:
     Network(const Network&) = delete;
     Network& operator=(const Network&) = delete;
 
-    void Forward();
+    void Forward(const float* batch_ptr);
+    void PrintLatestForward();
 };
 
+// Factory method for network.
+std::optional<Network> NetworkFactory(const std::string& input_path);

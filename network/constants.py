@@ -6,8 +6,8 @@ MAGIC = b"GONN"
 FORMAT_VERSION = 1
 
 # Model architecture
-BOARD_SIZE = 9
-INPUT_CHANNELS = 2
+BOARD_SIZE = 9 
+INPUT_CHANNELS = 3 # dont touch keep this at 3, black stones, white stones, side to go
 HIDDEN_CHANNELS = 16
 DEPTH = 32
 
