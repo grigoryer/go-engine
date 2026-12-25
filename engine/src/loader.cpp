@@ -159,28 +159,23 @@
 
 
 
-int main(int argc, char* argv[])
+std::optional<Network> NetworkFactory(const std::string& input_path)
 {
-    std::string weight_path = GONN::DEFAULT_WEIGHTS;
-
-    if (argc > 1)
-    {
-        weight_path = argv[1];
-    }
+    std::string weight_path = input_path.empty() ? GONN::DEFAULT_WEIGHTS : input_path;
 
     std::ifstream weights(weight_path, std::ios::binary);
 
     if (!weights)
     {
         std::cerr << "Failed to open file\n";
-        return 1;
+        return std::nullopt;;
     }
 
     const auto section_table = GONN::ProcessNetworkHead(weights);
 
     if (!section_table)
     {
-        return 1;
+        return std::nullopt;;
     }
 
     const auto& sections = section_table.value();
@@ -196,6 +191,8 @@ int main(int argc, char* argv[])
     weights.seekg(start);
     if (!weights.read(reinterpret_cast<char*>(weights_h.get()), total_bytes))
     {
-        return 1;
+        return std::nullopt;;
     }
+
+    return std::optional<Network>{std::in_place, sections, weights_h, total_bytes}; 
 }

@@ -1,37 +1,62 @@
 #include "board.hpp"
 #include "global.hpp"
+#include "inference.cuh"
 
-int main()
+int main(int argc, char* argv[])
 {
-    Board board;
+    float position[BATCH_SIZE * INPUT_CHANNELS * BOARD_SIZE * BOARD_SIZE] =
+    {
+        // Own stones (Black)
+        0,0,0,0,0,0,0,0,0,
+        0,0,1,0,0,0,0,0,0,
+        0,1,1,0,0,0,0,1,0,
+        0,0,1,0,1,1,0,1,0,
+        0,0,0,1,0,0,1,0,0,
+        0,0,0,1,1,0,1,1,0,
+        0,1,0,0,0,1,0,0,0,
+        0,0,1,0,0,0,0,0,0,
+        0,0,0,0,0,0,0,0,0,
 
-    board.MakeMove(0);
-    board.MakeMove(80);
+        // Opponent stones (White)
+        0,0,0,0,0,0,0,0,0,
+        0,0,0,1,0,0,1,0,0,
+        0,0,0,1,0,1,1,0,0,
+        0,1,0,0,0,0,1,0,0,
+        0,1,1,0,0,1,0,0,0,
+        0,0,1,0,0,1,0,0,0,
+        0,0,0,1,1,0,0,1,0,
+        0,0,0,0,0,0,1,0,0,
+        0,0,0,0,0,0,0,0,0,
 
-    board.MakeMove(1);
-    board.MakeMove(79);
+        // Black to move
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+        1,1,1,1,1,1,1,1,1,
+    };
 
-    board.MakeMove(2);
-    board.MakeMove(78);
-
-    board.MakeMove(2 + BOARD_SIZE * 1);
-    board.MakeMove(77);
-    board.MakeMove(2 + BOARD_SIZE * 2);
-    board.MakeMove(76);
-    board.MakeMove(0 + BOARD_SIZE * 2);
-    board.MakeMove(75);
-    board.MakeMove(1 + BOARD_SIZE * 2);
-    board.MakeMove(74);
-    board.MakeMove(0 + BOARD_SIZE * 1);
-
-    board.PrintBoard();
-    auto moves = board.GetLegalMoves();
-
-    board.PrintBoard();
+    std::string weight_path = "";
     
-    PrintLegalMoves(moves);
+    if (argc > 1)
+    {
+        weight_path = argv[1];
+    }
 
-    board.PrintBoard();
+    auto network = NetworkFactory(weight_path);
+
+    if (!network)
+    {
+        return 1;
+    }
+
+    network->Forward(position);
+
+    network->PrintLatestForward();
 
     return 0;
 }

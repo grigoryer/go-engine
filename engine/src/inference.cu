@@ -1,5 +1,6 @@
 #include "inference.cuh"
 #include "global.hpp"
+#include <algorithm>
 
 // TODO: BATCH SIZE Is passed as param in alot of kernels, when its already a global constexpr.
 
@@ -101,15 +102,15 @@ __global__ void ConvLayer(float* I, float* P, const float* body_filters)
     }
 }
 
-
+template<int channels = CHANNEL_COUNT>
 __global__ void BatchNorm(float* O, const float* scale, const float* shift, int batch_size)
 {
     int x = blockDim.x * blockIdx.x + threadIdx.x;
     int y = blockDim.y * blockIdx.y + threadIdx.y;      
     int z = blockDim.z * blockIdx.z + threadIdx.z;
-    int o_channel = z % CHANNEL_COUNT;
+    int o_channel = z % channels;
 
-    if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * CHANNEL_COUNT)
+    if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * channels)
     {
         return;
     }
@@ -117,13 +118,13 @@ __global__ void BatchNorm(float* O, const float* scale, const float* shift, int 
     O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] = (O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x]) * scale[o_channel] + shift[o_channel];
 }
 
-__global__ void ReLU(float* O, int batch_size)
+__global__ void ReLU(float* O)
 {
     int x = blockDim.x * blockIdx.x + threadIdx.x;
     int y = blockDim.y * blockIdx.y + threadIdx.y;      
     int z = blockDim.z * blockIdx.z + threadIdx.z;
 
-    if (x >= BOARD_SIZE || y >= BOARD_SIZE || z >= batch_size * CHANNEL_COUNT)
+    if (x >= BOARD_SIZE || y >= BOARD_SIZE)
     {
         return;
     }
@@ -133,7 +134,6 @@ __global__ void ReLU(float* O, int batch_size)
         O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] = 0;
     }
 }
-
 
 __global__ void ShortcutAdd(float* I, float* O, int batch_size)
 {
@@ -149,7 +149,6 @@ __global__ void ShortcutAdd(float* I, float* O, int batch_size)
     O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] = O[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x] + 
                                                               I[(z * BOARD_SIZE * BOARD_SIZE) + (y * BOARD_SIZE) + x];
 }
-
 
 // j = BATCH_SIZE
 // k = input features
@@ -240,7 +239,7 @@ void Network::ResidualBlock(int layer)
     BatchNorm<<<grid_size, block_size>>>(buffer_b_, weight_ptr, weight_ptr + CHANNEL_COUNT, BATCH_SIZE);
     weight_ptr += bn_size;
 
-    ReLU<<<grid_size, block_size>>>(buffer_b_, BATCH_SIZE);
+    ReLU<<<grid_size, block_size>>>(buffer_b_);
 
 
     // compute Conv 2
@@ -254,7 +253,7 @@ void Network::ResidualBlock(int layer)
     ConvLayer<TILE_SIZE, 0><<<grid_size, block_size>>>(buffer_c_, buffer_b_, weight_ptr);
 
     ShortcutAdd<<<grid_size, block_size>>>(buffer_b_, buffer_a_, BATCH_SIZE);
-    ReLU<<<grid_size, block_size>>>(buffer_a_, BATCH_SIZE);
+    ReLU<<<grid_size, block_size>>>(buffer_a_);
 };
 
 
@@ -269,27 +268,68 @@ void Network::ForwardStem()
 
     ConvLayer<TILE_SIZE, STEM_KERNEL_SIZE / 2, INPUT_CHANNELS, CHANNEL_COUNT><<<grid_size, block_size>>>(buffer_a_, buffer_b_, weight_ptr);
     // only need to move input channel count
-    weight_ptr += INPUT_CHANNELS * STEM_KERNEL_SIZE * STEM_KERNEL_SIZE;
+    weight_ptr += CHANNEL_COUNT * INPUT_CHANNELS * STEM_KERNEL_SIZE * STEM_KERNEL_SIZE;
 
-    BatchNorm<<<grid_size, block_size>>>(buffer_a_, weight_ptr, weight_ptr + CHANNEL_COUNT, BATCH_SIZE);
-    ReLU<<<grid_size, block_size>>>(buffer_a_, BATCH_SIZE);
+    BatchNorm<<<grid_size, block_size>>>(buffer_b_, weight_ptr, weight_ptr + CHANNEL_COUNT, BATCH_SIZE);
+    ReLU<<<grid_size, block_size>>>(buffer_b_);
 }
 
 
-// 1x1 conv 
+// basically a reduction add of e^val then returne e^val / 
+// at max we would have 16*16 vaues so no need for blocking/tiling. each block will handle 1 board.
+// 1 block per x direction
+// each board is in y direction
+__global__ void Softmax(float* I, int batch_size)
+{
+    constexpr int logits_length = BOARD_SIZE * BOARD_SIZE + 1;
+    __shared__ float logits[logits_length];
+    __shared__ float logits_red[logits_length];
+
+    const int x = threadIdx.x;
+    const int y = (blockDim.y * blockIdx.y) + threadIdx.y;
+
+    // load logits into shared
+    if (x < logits_length && y < batch_size)
+    {
+        logits[x] = expf(I[(y * logits_length) + x] / TEMP);
+        logits_red[x] = logits[x];
+    }
+
+    for (int stride{1 << (31 - __clz(logits_length))}; stride >= 1; stride /= 2)
+    {
+        __syncthreads();
+        if (x < stride && x + stride < logits_length)
+        {
+            logits_red[x] += logits_red[x + stride];
+        }
+    }
+
+    __syncthreads();
+
+    if (x < logits_length && y < batch_size)
+    {
+        I[(y * logits_length) + x] = logits[x] / logits_red[0];
+    }
+}
+
 void Network::ForwardPolicyHead()
 {
+    constexpr int policy_channels = 2;
+    constexpr int policy_bn_size = 2 * policy_channels;
+
     constexpr int grid_dim = (BOARD_SIZE + TILE_SIZE - 1) / TILE_SIZE;
     const float* weight_ptr = weights_d_ + sections_[GONN::POLICY_HEAD].offset / sizeof(float);
 
-    dim3 grid_size(grid_dim, grid_dim, BATCH_SIZE * CHANNEL_COUNT);
+    dim3 grid_size(grid_dim, grid_dim, BATCH_SIZE * 2);
     dim3 block_size(TILE_SIZE, TILE_SIZE, 1);
 
     // 1x1 kernel for all channels output is 2 channels per board, so board_size * board_size * 2 weights. = 9x9*2 = 162 weights per board
-    ConvLayer<TILE_SIZE, 0><<<grid_size, block_size>>>(buffer_a_, buffer_b_, weight_ptr);
-    weight_ptr += CHANNEL_COUNT;
-    BatchNorm<<<grid_size, block_size>>>(buffer_b_, weight_ptr, weight_ptr + CHANNEL_COUNT, BATCH_SIZE);
-    ReLU<<<grid_size, block_size>>>(buffer_b_, BATCH_SIZE);
+    ConvLayer<TILE_SIZE, 0, CHANNEL_COUNT, 2><<<grid_size, block_size>>>(buffer_a_, buffer_b_, weight_ptr);
+    weight_ptr += CHANNEL_COUNT * 2;
+    BatchNorm<2><<<grid_size, block_size>>>(buffer_b_, weight_ptr, weight_ptr + policy_channels, BATCH_SIZE);
+    weight_ptr += policy_bn_size;
+    
+    ReLU<<<grid_size, block_size>>>(buffer_b_);
 
 
     // treat kernel now as flattened. [batch_id][162 weights];
@@ -302,8 +342,10 @@ void Network::ForwardPolicyHead()
     dim3 matmul_grid((outputs + matmul_tile * COARSE_FACTOR - 1) / (matmul_tile * COARSE_FACTOR), (BATCH_SIZE + matmul_tile - 1) / matmul_tile);
 
     MatMulHead<matmul_tile, BATCH_SIZE, inputs, outputs><<<matmul_grid, matmul_block>>>(buffer_b_, weight_ptr, buffer_c_, weight_ptr + inputs * outputs);
-    // TODO:
-    // softmax here 
+
+    dim3 soft_grid(1, BATCH_SIZE);
+    dim3 soft_block((BOARD_SIZE * BOARD_SIZE) + 1);
+    Softmax<<<soft_grid, soft_block>>>(buffer_c_, BATCH_SIZE);
 }
 
 
@@ -348,7 +390,6 @@ __global__ void DotProdReduction(const float* I, float* P, const float* weights)
     }
 }
 
-
 // Collect partial sums and add bias
 __global__ void ValueBiasAdd(float* I, const float* bias, int segments)
 {
@@ -365,7 +406,6 @@ __global__ void ValueBiasAdd(float* I, const float* bias, int segments)
 
     I[x] = sum + *bias;
 }
-
 
 void Network::ForwardValueHead()
 {
@@ -387,5 +427,30 @@ void Network::ForwardValueHead()
     // Second stage reduction and bias
     ValueBiasAdd<<<(BATCH_SIZE + block_dim - 1) / block_dim, block_dim>>>(buffer_b_, weight_ptr, grid_dim);
 }
+
+
+void Network::Forward(const float* batch_ptr)
+{
+    constexpr int input_size = BATCH_SIZE * INPUT_CHANNELS * BOARD_SIZE * BOARD_SIZE * sizeof(float);
+
+    cudaMemcpy(buffer_a_, batch_ptr, input_size, cudaMemcpyHostToDevice);
+    
+    ForwardStem();
+    std::swap(buffer_a_, buffer_b_);
+    
+    // output is in buffer_a_.
+    for (int layer{}; layer < NN_DEPTH; ++layer)
+    {
+        ResidualBlock(layer);
+    }
+
+    ForwardValueHead(); // output buffer_b_
+    cudaMemcpy(value_output_.data(), buffer_b_, BATCH_SIZE * sizeof(float), cudaMemcpyDeviceToHost);
+    ForwardPolicyHead(); // output buffer_c_ 
+    cudaMemcpy(policy_output_.data(), buffer_c_, BATCH_SIZE * (BOARD_SIZE * BOARD_SIZE + 1) * sizeof(float), cudaMemcpyDeviceToHost);
+    
+};
+
+
 
 
