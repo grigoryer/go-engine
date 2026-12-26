@@ -59,4 +59,5 @@ int main(int argc, char* argv[])
     network->PrintLatestForward();
 
     return 0;
+
 }

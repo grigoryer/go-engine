@@ -1,0 +1,95 @@
+Batch sizing first tests!
+All on same weights same inference sizing
+16 Channels
+32 CONV blocks
+262144 total positions (512x512 then square/squreroot in opposite directions)
+
+
+Inference Statistics 
+Batch size:           32
+Batch count:          8192
+Total positions:      262144
+Total time:           24016.258 ms
+Time per batch:       2.932 ms
+Time per position:    91.615 us
+Batches per second:   341.102
+Positions per second: 10915.273
+
+
+Inference Statistics 
+Batch size:           64
+Batch count:          4096
+Total positions:      262144
+Total time:           17010.508 ms
+Time per batch:       4.153 ms
+Time per position:    64.890 us
+Batches per second:   240.792
+Positions per second: 15410.710
+
+
+Inference Statistics 
+Batch size:           128
+Batch count:          2048
+Total positions:      262144
+Total time:           13657.036 ms
+Time per batch:       6.668 ms
+Time per position:    52.097 us
+Batches per second:   149.959
+Positions per second: 19194.794
+
+
+Inference Statistics 
+Batch size:           256
+Batch count:          1024
+Total positions:      262144
+Total time:           12297.149 ms
+Time per batch:       12.009 ms
+Time per position:    46.910 us
+Batches per second:   83.271
+Positions per second: 21317.461
+
+
+Inference Statistics 
+Batch size:           512
+Batch count:          512
+Total positions:      262144
+Total time:           11351.339 ms
+Time per batch:       22.171 ms
+Time per position:    43.302 us
+Batches per second:   45.105
+Positions per second: 23093.663
+
+
+Inference Statistics 
+Batch size:           1024
+Batch count:          256
+Total positions:      262144
+Total time:           10910.899 ms
+Time per batch:       42.621 ms
+Time per position:    41.622 us
+Batches per second:   23.463
+Positions per second: 24025.884
+
+
+Inference Statistics 
+Batch size:           2048
+Batch count:          128
+Total positions:      262144
+Total time:           10673.142 ms
+Time per batch:       83.384 ms
+Time per position:    40.715 us
+Batches per second:   11.993
+Positions per second: 24561.091
+
+// broke
+
+Inference Statistics 
+Batch size:           4096
+Batch count:          64
+Total positions:      262144
+Total time:           57.361 ms
+Time per batch:       0.896 ms
+Time per position:    0.219 us
+Batches per second:   1115.744
+Positions per second: 4570087.111
+
