@@ -7,6 +7,9 @@
 #include <vector>
 #include "global.hpp"
 
+constexpr int PASS_MOVE = (BOARD_SIZE * BOARD_SIZE) + 1;
+constexpr float KOMI = 7.0F;
+
 enum class Stone : uint8_t
 {
     BLACK,
@@ -23,13 +26,13 @@ struct NeighborGroups
 };
 
 
-
 enum class Status : uint8_t
 {
     ALIVE,
     DEAD,
     UNKNOWN
 };
+
 
 class Snapshot
 {
@@ -54,10 +57,8 @@ private:
     int latest_group_{};
 
     // scoring variables
-    static constexpr float Komi = 7.0F;
     
     // game state
-    Stone turn_to_go_{Stone::BLACK};
     bool pass_ = false;
     bool game_finished_ = false;
 
@@ -109,6 +110,7 @@ private:
 
     
 public:
+    Stone turn_to_go_{Stone::BLACK};
 
     Board();
 

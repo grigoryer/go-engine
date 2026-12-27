@@ -22,3 +22,5 @@ __pycache__/
 .vscode
 .clangd
 .cland-tidy
+
+notes.txt

@@ -10,3 +10,7 @@ constexpr int BATCH_SIZE = 256;
 constexpr int TILE_SIZE = 4;
 constexpr int COARSE_FACTOR = 4;
 constexpr float TEMP = 1;
+
+
+
+

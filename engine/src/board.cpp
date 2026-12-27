@@ -223,7 +223,7 @@ bool Board::MakeMove(int idx)
 
     auto stone = turn_to_go_;
 
-    if (idx == -1) // pass move
+    if (idx == PASS_MOVE) // pass move
     {
         game_finished_ = pass_;
         pass_ = true;
@@ -322,6 +322,7 @@ void Board::UndoMove()
     if (game_finished_)
     {
         game_finished_ = false;
+        pass_ = true;
         turn_to_go_ = OppositeStone(previous.turn_);
         return;
     }
@@ -407,7 +408,7 @@ float Board::Score(float komi)
         }
     }
 
-    return black_area - white_area - komi;
+    return (black_area - white_area - komi);
 }
 
 bool Board::IsFinished()
@@ -417,10 +418,12 @@ bool Board::IsFinished()
 
 std::vector<int> Board::GetLegalMoves()
 {
+    if (game_finished_){ return {}; }
+
     std::vector<int> moves;
     moves.reserve(BOARD_SIZE * (BOARD_SIZE / 2));
     
-    for (int i{-1}; i < BOARD_SIZE * BOARD_SIZE; ++i)
+    for (int i{}; i < BOARD_SIZE * BOARD_SIZE; ++i)
     {
         if (MakeMove(i))
         {
@@ -428,6 +431,8 @@ std::vector<int> Board::GetLegalMoves()
             UndoMove();
         }
     }
+
+    moves.push_back(PASS_MOVE);
 
     return moves;
 }

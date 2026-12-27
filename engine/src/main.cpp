@@ -1,63 +1,31 @@
 #include "board.hpp"
 #include "global.hpp"
-#include "inference.cuh"
+#include "mcts.hpp"
+#include <iostream>
+// #include "inference.cuh"
 
 int main(int argc, char* argv[])
 {
-    float position[BATCH_SIZE * INPUT_CHANNELS * BOARD_SIZE * BOARD_SIZE] =
+   MCTree mcts{};
+
+    // for (int i{}; i < 30; i++)    
+    // {
+    //     auto moves = mcts.main_board_.GetLegalMoves();
+    //     int move = moves[move_dist(rnd_gen) % moves.size()];
+    //     mcts.main_board_.MakeMove(move); // random moves
+    // }
+
+    while (!mcts.main_board_.IsFinished())
     {
-        // Own stones (Black)
-        0,0,0,0,0,0,0,0,0,
-        0,0,1,0,0,0,0,0,0,
-        0,1,1,0,0,0,0,1,0,
-        0,0,1,0,1,1,0,1,0,
-        0,0,0,1,0,0,1,0,0,
-        0,0,0,1,1,0,1,1,0,
-        0,1,0,0,0,1,0,0,0,
-        0,0,1,0,0,0,0,0,0,
-        0,0,0,0,0,0,0,0,0,
-
-        // Opponent stones (White)
-        0,0,0,0,0,0,0,0,0,
-        0,0,0,1,0,0,1,0,0,
-        0,0,0,1,0,1,1,0,0,
-        0,1,0,0,0,0,1,0,0,
-        0,1,1,0,0,1,0,0,0,
-        0,0,1,0,0,1,0,0,0,
-        0,0,0,1,1,0,0,1,0,
-        0,0,0,0,0,0,1,0,0,
-        0,0,0,0,0,0,0,0,0,
-
-        // Black to move
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-        1,1,1,1,1,1,1,1,1,
-    };
-
-    std::string weight_path = "";
-    
-    if (argc > 1)
-    {
-        weight_path = argv[1];
+        int move = mcts.Search();
+        if (move == -1)
+        {
+            break;
+        }
+        mcts.main_board_.MakeMove(move);
+        std::cout << move << "\n";
+        mcts.main_board_.PrintBoard();
     }
 
-    auto network = NetworkFactory(weight_path);
-
-    if (!network)
-    {
-        return 1;
-    }
-
-    network->Forward(position);
-
-    network->PrintLatestForward();
-
-    return 0;
-
+    std::cout << mcts.main_board_.Score(KOMI);
 }
