@@ -5,23 +5,16 @@
 #include <iomanip>
 #include <iostream>
 
-// create a copy of a board. and make the selected move.
-// parent is selected we want to explore it a bit more, from there we just make a node of a random move.
+
+// Both nodes, have to be created AFTER the board is already in that state.
+MCNode::MCNode(MCNode* parent, uint16_t move_count) : parent_(parent), parent_move_(-1), move_count_(move_count)
+{ }
+
+MCNode::MCNode(MCNode* parent, int move, uint16_t move_count) : parent_(parent), parent_move_(move), move_count_(move_count)
+{ }
 
 
-MCNode::MCNode(Board& board, MCNode* parent) : board_(board), parent_(parent), parent_move(-1), legal_moves_(board_.GetLegalMoves().size())
-{
-}
-
-
-MCNode::MCNode(Board& board, MCNode* parent, int move) : board_(board), parent_(parent), parent_move(move)
-{
-    board_.MakeMove(move);
-    legal_moves_ = board_.GetLegalMoves().size();
-}
-
-
-int MCNode::Rollout()
+int MCTree::Rollout()
 {
     // rollout, play random moves until terminal.
     // terminal would be reach when two players do pass in a row, so we are gambling.
@@ -29,17 +22,14 @@ int MCNode::Rollout()
     
     // Make a copy of the board, rollout it and discard it skipping the potentially 150 undos.
     // make a lightweight version of the board, for rollouts without any history updates
-
-    Board rollout_board = board_;
-
-    while (!rollout_board.IsFinished())    
+    while (!working_board_.IsFinished())    
     {
-        auto moves = rollout_board.GetLegalMoves();
+        auto moves = working_board_.GetLegalMoves();
         int move = moves[move_dist(rnd_gen) % moves.size()];
-        rollout_board.MakeMove(move); // random moves
+        working_board_.MakeMove(move); // random moves
     }
 
-    auto rollout_score = rollout_board.Score(KOMI);
+    auto rollout_score = working_board_.Score(KOMI);
     
     int winner = (rollout_score <= 0 ? (rollout_score == 0 ? 0 : -1) : 1);
 
@@ -51,29 +41,33 @@ int MCNode::Rollout()
 
 // if level is fully expanded use the formula UCB to find next node to explore.
 // if level is not fully expanded, it expand the next node in line.
+
+// reutrns last node at seen before rollout for backpro.
+// working board should be at the rollout node when this ends.
 MCNode* MCTree::Selection(MCNode* node)
 {
-    if (node->board_.IsFinished()) { return node; }
+    if (working_board_.IsFinished()) { return node; }
 
-    if (node->children_.size() < node->legal_moves_)
+    if (node->children_.size() < node->move_count_)
     {
-        auto moves = node->board_.GetLegalMoves();
+        auto moves = working_board_.GetLegalMoves();
         // select a random move (for now switch to policy network later);
-        int index = move_dist(rnd_gen) % moves.size();
+        size_t index = move_dist(rnd_gen) % moves.size();
         
-        while (node->moves_to_children_.find(moves[index]) != node->moves_to_children_.end())
+        // bitset for the used children.
+        while (node->used_moves_.test(moves[index])) // returns true on used.
         {
-            index = (index + 1) % moves.size();
+            index = (index + 1) % node->move_count_;
         }
 
+        // working board moves BEFORE it creates node.
+        working_board_.MakeMove(moves[index]);
+        auto* new_node = new (next_slot) MCNode(node, moves[index], working_board_.GetLegalMoves().size());
 
-        int move = moves[index];
-
-        auto* new_node = new (next_slot) MCNode(node->board_, node, move);
         next_slot++;
 
-        node->moves_to_children_.insert(move);
-        node->children_.push_back(new_node);
+        node->used_moves_.set(moves[index]);
+        node->children_.emplace_back(new_node);
 
         return new_node;
     }
@@ -83,7 +77,7 @@ MCNode* MCTree::Selection(MCNode* node)
     MCNode* next_node = nullptr;
     
     // turn to go, if parent is black then the reward should not change, if white it should
-    int side_multi = node->board_.turn_to_go_ == Stone::BLACK ? 1 : -1;
+    const int side_multi = working_board_.turn_to_go_ == Stone::BLACK ? 1 : -1;
     
     for (auto* child : node->children_)
     {
@@ -91,7 +85,7 @@ MCNode* MCTree::Selection(MCNode* node)
         float explore = (SEARCH_BIAS * std::sqrt(std::log(node->visits_) / child->visits_));
         float score = exploit + explore;
 
-        //std::cout << exploit << " " << explore << " " << best_score << "\n";
+        // std::cout << exploit << " " << explore << " " << best_score << "\n";
         if (score > best_score)
         {
             best_score = score;
@@ -100,6 +94,7 @@ MCNode* MCTree::Selection(MCNode* node)
     }
 
     assert(next_node != nullptr);
+    working_board_.MakeMove(next_node->parent_move_);
 
     return Selection(next_node);
 }
@@ -108,11 +103,13 @@ MCNode* MCTree::Selection(MCNode* node)
 
 void MCTree::Iteration()
 {
+    working_board_ = main_board_;
     // search for the next node to explore
     auto* cur_node = Selection(root);
 
     // Back prop, update the score and visists.
-    int result = cur_node->Rollout();    
+    int result = Rollout(); // rolls out the position working_board_ is currently at.
+    
     while (cur_node != nullptr)
     {
         cur_node->visits_ += 1;
@@ -125,20 +122,18 @@ void MCTree::Iteration()
 int MCTree::Search()
 {
     if (main_board_.IsFinished()) { return -1; }
+    
+    working_board_ = main_board_;
 
     next_slot = static_cast<MCNode*>(buffer_ptr_);
-
-    root = new (next_slot) MCNode(main_board_, nullptr);
+    root = new (next_slot) MCNode(nullptr, working_board_.GetLegalMoves().size());
+    
     next_slot++;
     
-    for (int i{}; i < 500; i++)
+    for (int i{}; i < 5000; i++)
     {
         Iteration();
-        //PrintTree();
-        //std::cin.get();
     }
-
-    const int side_change = root->board_.turn_to_go_ == Stone::WHITE ? -1 : 1;
     
     float best_score = std::numeric_limits<float>::min();
     int best_move = PASS_MOVE;
@@ -150,11 +145,11 @@ int MCTree::Search()
         if (score > best_score)
         {
             best_score = score;
-            best_move = child->parent_move;
+            best_move = child->parent_move_;
         }
     }
 
-    MCNode* cur_node = static_cast<MCNode*>(buffer_ptr_);
+    auto* cur_node = static_cast<MCNode*>(buffer_ptr_);
 
     while (cur_node < next_slot)
     {
@@ -166,11 +161,6 @@ int MCTree::Search()
 
     return best_move;
 }
-
-
-
-
-
 
 
 void MCTree::PrintTree(int max_depth, int min_visits)
@@ -202,7 +192,7 @@ void MCTree::PrintTree(int max_depth, int min_visits)
             if (best)
                 std::cout << YELLOW;
 
-            std::cout << "Move " << node->parent_move << RESET;
+            std::cout << "Move " << node->parent_move_ << RESET;
         }
 
         std::cout << " [N=" << node->visits_

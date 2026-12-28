@@ -1,9 +1,8 @@
 #pragma once
 
-
 #include "board.hpp"
+#include <bitset>
 #include <random>
-#include <unordered_set>
 
 constexpr float SEARCH_BIAS = 1.414;
 
@@ -22,21 +21,16 @@ static std::uniform_int_distribution<int> move_dist{0, (BOARD_SIZE * BOARD_SIZE)
 class MCNode
 {
 public:
-
-    Board board_{};
     std::vector<MCNode*> children_;
-    std::unordered_set<int> moves_to_children_;
+    std::bitset<(BOARD_SIZE * BOARD_SIZE) + 2> used_moves_;
     MCNode* parent_{nullptr};
     int64_t score_{}; // abosulte, negative = white, positive = black.
     uint32_t visits_{};
-    int parent_move{};
-    uint16_t legal_moves_{};
+    int16_t parent_move_{}; // index that parent took to get here.
+    uint16_t move_count_{};
 
-
-    MCNode(Board& board, MCNode* parent);
-    MCNode(Board& board, MCNode* parent, int move);
-
-    int Rollout();
+    MCNode(MCNode* parent, uint16_t move_count);
+    MCNode(MCNode* parent, int move, uint16_t move_count);
 };
 
 
@@ -53,26 +47,23 @@ class MCTree
     MCNode* root{};
     
     MCNode* Selection(MCNode* node);
+    int Rollout();
     
     void Iteration();
+    Board working_board_;
+    
 public:
     Board main_board_;
 
+
     int Search();
 
-    MCTree() : buffer_ptr_(malloc(BUFFER_SIZE)), next_slot(static_cast<MCNode*>(buffer_ptr_))
-    { }
-
+    MCTree() : buffer_ptr_(malloc(BUFFER_SIZE)), next_slot(static_cast<MCNode*>(buffer_ptr_)) { }
     MCTree(MCTree& other) = delete;
     MCTree(MCTree&& other) = default;
-
-    ~MCTree()
-    {
-        free(buffer_ptr_);
-    }
+    ~MCTree() { free(buffer_ptr_); }
 
     void PrintTree(int max_depth = 3, int min_visits = 1);
-
 };
 
 

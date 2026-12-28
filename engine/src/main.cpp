@@ -17,7 +17,7 @@ int main(int argc, char* argv[])
 {
     MCTree mcts{};
 
-    PlayAgainstMCTS(mcts);
+    SelfPlay(mcts);
 }
 
 
