@@ -7,7 +7,7 @@
 #include <vector>
 #include "global.hpp"
 
-constexpr int PASS_MOVE = (BOARD_SIZE * BOARD_SIZE) + 1;
+constexpr int PASS_MOVE = (BOARD_SIZE * BOARD_SIZE);
 constexpr float KOMI = 7.0F;
 
 enum class Stone : uint8_t
@@ -38,7 +38,10 @@ class Snapshot
 {
 public:
     std::array<Stone, BOARD_SIZE * BOARD_SIZE> grid_;
+    int16_t ko_point_{-1};
     Stone turn_;
+    bool pass_{false};
+    bool game_finished_{false};
 };
 
 
@@ -55,9 +58,9 @@ private:
     std::array<bool, BOARD_SIZE * BOARD_SIZE> seen_{};
     std::vector<std::pair<int, int>> review_groups_; // group id, idx.
     int latest_group_{};
+    int16_t ko_point_{-1};
 
-    // scoring variables
-    
+
     // game state
     bool pass_ = false;
     bool game_finished_ = false;
@@ -95,6 +98,8 @@ private:
     }
 
     NeighborGroups GetNeighborIds(int idx, Stone stone);
+    bool IsSolo(int idx, Stone stone);
+
     void ReleaseMergedGroups(const NeighborGroups& neighbors, Stone stone);
 
     int CreateGroup(int idx, int liberties_count);
@@ -114,16 +119,17 @@ public:
 
     Board();
 
-    bool IsFinished();
+    bool IsLegal(int idx);
+    bool IsFinished() const;
     bool MakeMove(int row, int col);
     bool MakeMove(int idx);
     void UndoMove();
     std::vector<int> GetLegalMoves();
     
     float Score(float komi);
-    void PrintBoard();
-    void PrintGroups();
-    void PrintLiberties();
+    void PrintBoard() const;
+    void PrintGroups() const;
+    void PrintLiberties() const;
 };
 
 void PrintLegalMoves(std::vector<int>& moves);

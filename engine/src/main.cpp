@@ -9,7 +9,7 @@
 
 
 void SelfPlay(MCTree& mcts);
-void PlayAgainstMCTS(MCTree& mcts);
+void HumanPlay(MCTree& mcts);
 
 
 
@@ -39,7 +39,7 @@ void SelfPlay(MCTree& mcts)
 }
 
 
-void PlayAgainstMCTS(MCTree& mcts)
+void HumanPlay(MCTree& mcts)
 {
     constexpr std::string_view columns = "ABCDEFGHJKLMNOPQRST";
 

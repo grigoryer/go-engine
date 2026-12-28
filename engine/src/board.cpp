@@ -1,5 +1,6 @@
 
 #include "board.hpp"
+#include <cassert>
 #include <iomanip>
 #include <iostream>
 #include <algorithm>
@@ -14,7 +15,23 @@ Board::Board()
     grid_.fill(Stone::NONE);
     groups_.fill(-1);
     liberties_.fill(-1);
-    history_.push_back({grid_, turn_to_go_});
+    history_.push_back({grid_, ko_point_, turn_to_go_, pass_, game_finished_});
+}
+
+bool Board::IsSolo(int idx, Stone stone)
+{
+    int count{};
+
+    ForEachNeighbor(idx, [this, stone, &count](int index)
+    {
+        if (count > 1) { return; }
+        if (stone == grid_[index])
+        {
+            count++;
+        }
+    });
+
+    return count == 0;
 }
 
 // returns neighbor group id of new group or -1 if no neighbors
@@ -193,31 +210,60 @@ void Board::RemoveGroupRecurse(int idx, int group_id)
     });
 }
 
-bool Board::IsKo() const
+bool Board::IsLegal(int idx)
 {
-    const auto count = history_.size();
+    assert(idx >= 0 && idx <= BOARD_SIZE * BOARD_SIZE);
 
-    return count >= 3 && (history_.back().grid_ == history_[count - 3].grid_);
+    if (game_finished_) { return false; }
+    if (idx == PASS_MOVE) { return true; }
+    if ( grid_[idx] != Stone::NONE || idx == ko_point_) {return false; }    
+
+    bool legal_move = false;
+
+    const auto IsFree = [this, &legal_move](int neighbor_id)
+    {
+        auto stone = grid_[neighbor_id];
+        if (stone == Stone::NONE)
+        {
+            legal_move = true;
+            return;
+        }
+       
+        if (stone == turn_to_go_)
+        {
+            legal_move |= liberties_[groups_[neighbor_id]] >= 2;
+        }
+        else
+        {
+            legal_move |= liberties_[groups_[neighbor_id]] == 1;
+        }
+    };
+
+    ForEachNeighbor(idx, IsFree);
+
+    return legal_move;
 }
+
 
 bool Board::MakeMove(int row, int col)
 {
     auto index{0};
     if (row == -1 || col == -1)
     {
-        index = -1;
+        return false;
     }
-    else 
+    
+    if (row == PASS_MOVE || col == PASS_MOVE)
     {
-        index = GetIndex(row, col);
+        return true;
     }
-
-    return MakeMove(index);
+     
+    return MakeMove(GetIndex(row, col));
 }
 
 bool Board::MakeMove(int idx)
 {
-    if (game_finished_)
+    if (!IsLegal(idx))
     {
         return false;
     }
@@ -228,53 +274,23 @@ bool Board::MakeMove(int idx)
     {
         game_finished_ = pass_;
         pass_ = true;
+        ko_point_ = -1;
 
         turn_to_go_ = OppositeStone(stone);
-        history_.push_back({grid_, stone});
+        history_.push_back({grid_, ko_point_, stone, pass_, game_finished_});
         return true;
     }
-
-    if (grid_[idx] != Stone::NONE)
-    {
-        return false;
-    }
     
+    int captured_count{};
+    int captured_idx{-1};
+    int group_id{};
 
     auto neighbors = GetNeighborIds(idx, stone);
     int liberties_count = AdjustLiberties(idx);
-
-    // suicide prevention, 0 liberties and enemy neighbors have liberties.
-    if (liberties_count == 0)
-    {
-        bool survives = false;
-
-        for (int i = 0; i < neighbors.count; ++i)
-        {
-            const auto& [n_id, n_index] = neighbors.ids[i];
-            const int remaining = liberties_[n_id];
-            const bool friendly = grid_[n_index] == stone;
-
-            if ((friendly && remaining > 0) || (!friendly && remaining == 0))
-            {
-                survives = true;
-                break;
-            }
-        }
-
-        if (!survives)
-        {
-            for (int i = 0; i < neighbors.count; ++i)
-            {
-                ++liberties_[neighbors.ids[i].first];
-            }
-            return false;
-        }
-    }
     
     grid_[idx] = stone;
     ReleaseMergedGroups(neighbors, stone);
 
-    int group_id{};
 
     if (neighbors.min_id == -1) // no neighbors
     {
@@ -287,26 +303,35 @@ bool Board::MakeMove(int idx)
 
     // for each neighboor check if there librarties are 0, if yes then remove that group.
     {
-        for (const auto& [n_id, n_idx] : neighbors.ids)
+        for (const auto& [g_id, n_idx] : neighbors.ids)
         {
-            if (n_id != -1 && liberties_[n_id] == 0 && grid_[n_idx] == OppositeStone(stone))
+            if (g_id != -1 && liberties_[g_id] == 0 && grid_[n_idx] == OppositeStone(stone))
             {
-                RemoveGroup(n_idx, n_id);
+                if (IsSolo(n_idx, OppositeStone(stone)))
+                {
+                    captured_idx = n_idx;
+                }
+
+                captured_count++;
+
+                RemoveGroup(n_idx, g_id);
             }
         }
     }
 
-    history_.push_back({grid_, stone});
-
-    if (IsKo())
+    if (captured_count == 1 && neighbors.min_id == -1 && liberties_[group_id] == 1 && captured_idx != -1)
     {
-        UndoMove();
-        return false;
+        ko_point_ = captured_idx;
     }
-
+    else
+    {
+        ko_point_ = -1;
+    }
 
     pass_ = false;
     turn_to_go_ = OppositeStone(stone);
+    
+    history_.push_back({grid_, ko_point_, stone, pass_, game_finished_});
     return true;
 }
 
@@ -316,21 +341,24 @@ void Board::UndoMove()
     {
         return;
     }
-    
+
+    const bool was_pass = pass_;
+
     history_.pop_back();
     const auto& previous = history_.back();
 
-    if (game_finished_)
+    grid_ = previous.grid_;
+    ko_point_ = previous.ko_point_;
+    pass_ = previous.pass_;
+    game_finished_ = previous.game_finished_;
+    turn_to_go_ = history_.size() == 1 ? Stone::BLACK : OppositeStone(previous.turn_);
+
+    // Passing doesn't change groups or liberties
+    if (was_pass)
     {
-        game_finished_ = false;
-        pass_ = true;
-        turn_to_go_ = OppositeStone(previous.turn_);
         return;
     }
 
-    grid_ = previous.grid_;
-    turn_to_go_ = previous.turn_ == Stone::NONE ? Stone::BLACK : OppositeStone(previous.turn_);
-    
     groups_.fill(-1);
     liberties_.fill(-1);
     latest_group_ = 0;
@@ -412,7 +440,7 @@ float Board::Score(float komi)
     return (black_area - white_area - komi);
 }
 
-bool Board::IsFinished()
+bool Board::IsFinished() const
 {
     return game_finished_;
 }
@@ -426,15 +454,13 @@ std::vector<int> Board::GetLegalMoves()
     
     for (int i{}; i < BOARD_SIZE * BOARD_SIZE; ++i)
     {
-        if (MakeMove(i))
+        if (IsLegal(i))
         {
             moves.push_back(i);
-            UndoMove();
         }
     }
 
     moves.push_back(PASS_MOVE);
-
     return moves;
 }
 
@@ -449,7 +475,7 @@ std::vector<int> Board::GetLegalMoves()
 
 
 
-void Board::PrintGroups()
+void Board::PrintGroups() const
 {
     std::cout << "Group Ids\n";
     for (int row{}; row < BOARD_SIZE; ++row)
@@ -476,7 +502,7 @@ void Board::PrintGroups()
     std::cout << "\n";
 }
 
-void Board::PrintLiberties()
+void Board::PrintLiberties() const
 {
     std::cout << "Liberties\n";
     for (int row{}; row < BOARD_SIZE; ++row)
@@ -504,7 +530,7 @@ void Board::PrintLiberties()
     std::cout << "\n";
 }
 
-void Board::PrintBoard()
+void Board::PrintBoard() const
 {
     constexpr char columns[] = "ABCDEFGHJKLMNOPQRST";
 

@@ -5,11 +5,10 @@
 #include <random>
 
 constexpr float SEARCH_BIAS = 1.414;
+constexpr int NODES_SEARCH = 1e6 / 2;
 
-
-// fix later, size of node rn is 920.
 // for now lets do 10 million nodes.
-constexpr size_t BUFFER_SIZE = 920 * 1e5 + 1;
+constexpr size_t BUFFER_SIZE = (64 * NODES_SEARCH) + 1;
 
 
 

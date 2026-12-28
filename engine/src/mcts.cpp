@@ -130,7 +130,7 @@ int MCTree::Search()
     
     next_slot++;
     
-    for (int i{}; i < 5000; i++)
+    for (int i{}; i < NODES_SEARCH; i++)
     {
         Iteration();
     }
