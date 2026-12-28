@@ -1,5 +1,6 @@
 
 #include "board.hpp"
+#include <iomanip>
 #include <iostream>
 #include <algorithm>
 
@@ -503,32 +504,38 @@ void Board::PrintLiberties()
     std::cout << "\n";
 }
 
-
 void Board::PrintBoard()
 {
-    std::cout << "Board\n";
-    for (int row{}; row < BOARD_SIZE; ++row)
+    constexpr char columns[] = "ABCDEFGHJKLMNOPQRST";
+
+    for (int row = 0; row < BOARD_SIZE; ++row)
     {
-        for (int col{}; col < BOARD_SIZE; ++col)
+        std::cout << std::setw(2) << BOARD_SIZE - row << " | ";
+
+        for (int col = 0; col < BOARD_SIZE; ++col)
         {
-            auto type = grid_[GetIndex(row, col)];
+            Stone stone = grid_[row * BOARD_SIZE + col];
 
-            if (type != Stone::NONE)
-            {
-                std::cout << (type == Stone::WHITE ? "O" : "X");
-            }
-            else
-            {
-                std::cout << ".";
-            }
-
-            std::cout << " ";
+            std::cout << (stone == Stone::BLACK ? 'X' :
+                          stone == Stone::WHITE ? 'O' : '.') << ' ';
         }
 
-        std::cout << "\n";
+        std::cout << '\n';
     }
 
-    std::cout << "\n";
+    std::cout << "   +";
+    for (int col = 0; col < BOARD_SIZE; ++col)
+    {
+        std::cout << "--";
+    }
+
+    std::cout << "\n     ";
+    for (int col = 0; col < BOARD_SIZE; ++col)
+    {
+        std::cout << columns[col] << ' ';
+    }
+
+    std::cout << '\n';
 }
 
 

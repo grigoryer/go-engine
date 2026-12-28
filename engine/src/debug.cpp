@@ -3,6 +3,7 @@
 #include <iomanip>
 #include "global.hpp"
 
+
 void Network::PrintLatestForward()
 {
     constexpr char columns[] = "ABCDEFGHJKLMNOPQRST";

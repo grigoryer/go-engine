@@ -8,10 +8,16 @@
 // create a copy of a board. and make the selected move.
 // parent is selected we want to explore it a bit more, from there we just make a node of a random move.
 
+
+MCNode::MCNode(Board& board, MCNode* parent) : board_(board), parent_(parent), parent_move(-1), legal_moves_(board_.GetLegalMoves().size())
+{
+}
+
+
 MCNode::MCNode(Board& board, MCNode* parent, int move) : board_(board), parent_(parent), parent_move(move)
 {
     board_.MakeMove(move);
-    legal_moves_ = board_.GetLegalMoves().size(); // dont store.
+    legal_moves_ = board_.GetLegalMoves().size();
 }
 
 
@@ -47,6 +53,8 @@ int MCNode::Rollout()
 // if level is not fully expanded, it expand the next node in line.
 MCNode* MCTree::Selection(MCNode* node)
 {
+    if (node->board_.IsFinished()) { return node; }
+
     if (node->children_.size() < node->legal_moves_)
     {
         auto moves = node->board_.GetLegalMoves();
@@ -71,12 +79,15 @@ MCNode* MCTree::Selection(MCNode* node)
     }
 
     // actual calculation
-    float best_score = std::numeric_limits<float>::min();
+    float best_score = std::numeric_limits<float>::lowest();
     MCNode* next_node = nullptr;
+    
+    // turn to go, if parent is black then the reward should not change, if white it should
+    int side_multi = node->board_.turn_to_go_ == Stone::BLACK ? 1 : -1;
     
     for (auto* child : node->children_)
     {
-        float exploit = (static_cast<float>(child->score_) * (child->board_.turn_to_go_ == Stone::WHITE ? -1 : 1)) / child->visits_;
+        float exploit = (static_cast<float>(child->score_) * side_multi) / child->visits_;
         float explore = (SEARCH_BIAS * std::sqrt(std::log(node->visits_) / child->visits_));
         float score = exploit + explore;
 
@@ -114,12 +125,13 @@ void MCTree::Iteration()
 int MCTree::Search()
 {
     if (main_board_.IsFinished()) { return -1; }
+
     next_slot = static_cast<MCNode*>(buffer_ptr_);
 
-    root = new (next_slot) MCNode(main_board_, nullptr, PASS_MOVE);
+    root = new (next_slot) MCNode(main_board_, nullptr);
     next_slot++;
     
-    for (int i{}; i < 5000; i++)
+    for (int i{}; i < 500; i++)
     {
         Iteration();
         //PrintTree();
@@ -133,7 +145,7 @@ int MCTree::Search()
 
     for (const auto* child : root->children_)
     {
-        const float score = side_change * (child->score_ / static_cast<float>(child->visits_));
+        const float score = child->visits_;
         
         if (score > best_score)
         {
@@ -141,6 +153,16 @@ int MCTree::Search()
             best_move = child->parent_move;
         }
     }
+
+    MCNode* cur_node = static_cast<MCNode*>(buffer_ptr_);
+
+    while (cur_node < next_slot)
+    {
+        cur_node->~MCNode();
+        cur_node++;
+    }
+
+    root = nullptr;
 
     return best_move;
 }

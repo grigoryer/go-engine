@@ -1,3 +1,6 @@
+#pragma once
+
+
 #include "board.hpp"
 #include <random>
 #include <unordered_set>
@@ -30,6 +33,7 @@ public:
     uint16_t legal_moves_{};
 
 
+    MCNode(Board& board, MCNode* parent);
     MCNode(Board& board, MCNode* parent, int move);
 
     int Rollout();
@@ -56,7 +60,7 @@ public:
 
     int Search();
 
-    MCTree() : buffer_ptr_(malloc(BUFFER_SIZE)), next_slot(static_cast<MCNode*>(buffer_ptr_)) // NOLINT
+    MCTree() : buffer_ptr_(malloc(BUFFER_SIZE)), next_slot(static_cast<MCNode*>(buffer_ptr_))
     { }
 
     MCTree(MCTree& other) = delete;
