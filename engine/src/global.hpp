@@ -15,6 +15,7 @@ constexpr int COARSE_FACTOR = 4;
 constexpr float TEMP = 1;
 
 
+using MoveMask = std::bitset<BOARD_AREA + 1>;
 using Bitboard = std::bitset<BOARD_AREA>;
 
 

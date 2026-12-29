@@ -176,7 +176,7 @@ public:
     bool MakeMove(int row, int col);
     bool MakeMove(int idx);
     void UndoMove();
-    std::vector<int> GetLegalMoves();
+    MoveMask GetLegalMoves();
     
     float Score(float komi);
     void PrintBoard() const;

@@ -434,7 +434,7 @@ bool Board::IsFinished() const
     return game_finished_;
 }
 
-std::vector<int> Board::GetLegalMoves()
+MoveMask Board::GetLegalMoves()
 {
     if (game_finished_){ return {}; }
 
@@ -444,20 +444,19 @@ std::vector<int> Board::GetLegalMoves()
     // checks empty north west south east, any node here that is empty has atleast one free location.
     const Bitboard adjacent = (empty >> BOARD_SIZE) | (empty << BOARD_SIZE) | ((empty & ~LEFT_EDGE) >> 1) | ((empty & ~RIGHT_EDGE) << 1);
     
-    std::vector<int> moves;
-    moves.reserve(BOARD_SIZE * BOARD_SIZE + 1);
+    MoveMask moves;
     
-    for (int i{}; i < BOARD_SIZE * BOARD_SIZE; ++i)
+    for (int i{}; i < BOARD_AREA; ++i)
     {
         // short circuit if its occupied.
         // short circuit if its adjcent, if not double check it could be capture, or surronded by allies.
         if (empty[i] && (adjacent[i] || IsLegal(i))) 
         {
-            moves.push_back(i);
+            moves.set(i);
         }
     }
 
-    moves.push_back(PASS_MOVE);
+    moves.set(PASS_MOVE);
     return moves;
 }
 

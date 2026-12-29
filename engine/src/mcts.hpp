@@ -5,29 +5,27 @@
 #include <random>
 
 constexpr float SEARCH_BIAS = 1.414;
-constexpr int NODES_SEARCH = 100;
+constexpr int NODES_SEARCH = 10000;
 
 // for now lets do 10 million nodes.
 constexpr size_t BUFFER_SIZE = 64 * (NODES_SEARCH + 1);
 
 
 static std::mt19937 rnd_gen{};
-static std::uniform_int_distribution<int> move_dist{0, (BOARD_SIZE * BOARD_SIZE) + 1};
+static std::uniform_int_distribution<int> move_dist{0, BOARD_AREA};
 
 
 class MCNode
 {
 public:
     std::vector<MCNode*> children_;
-    std::bitset<(BOARD_SIZE * BOARD_SIZE) + 2> used_moves_;
+    MoveMask unexpanded_moves_;
     MCNode* parent_{nullptr};
-    int64_t score_{}; // abosulte, negative = white, positive = black.
+    float score_{}; // abosulte, negative = white, positive = black.
     uint32_t visits_{};
     int16_t parent_move_{}; // index that parent took to get here.
-    uint16_t move_count_{};
 
-    MCNode(MCNode* parent, uint16_t move_count);
-    MCNode(MCNode* parent, int move, uint16_t move_count);
+    MCNode(MCNode* parent, MoveMask possible_moves, int move);
 };
 
 
@@ -44,7 +42,7 @@ class MCTree
     MCNode* root{};
     
     MCNode* Selection(MCNode* node);
-    int Rollout();
+    float Rollout();
     
     void Iteration();
     Board working_board_;
