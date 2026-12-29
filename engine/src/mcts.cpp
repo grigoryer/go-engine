@@ -31,7 +31,7 @@ int MCTree::Rollout()
 
     auto rollout_score = working_board_.Score(KOMI);
     
-    int winner = (rollout_score <= 0 ? (rollout_score == 0 ? 0 : -1) : 1);
+    float winner = (rollout_score <= 0 ? (rollout_score == 0 ? 0 : -1) : 1);
 
     return winner;
 }

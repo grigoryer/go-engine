@@ -1,20 +1,71 @@
 
 #pragma once
-
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include "global.hpp"
+#include <bitset>
+#include <cassert>
 
 constexpr int PASS_MOVE = (BOARD_SIZE * BOARD_SIZE);
 constexpr float KOMI = 7.0F;
+
 
 enum class Stone : uint8_t
 {
     BLACK,
     WHITE,
     NONE
+};
+
+class Occupancy
+{
+private:
+    std::array<Bitboard, 2> boards_{};
+
+public:
+    Bitboard& operator[](Stone stone)
+    {
+        assert(stone != Stone::NONE);
+        return boards_[static_cast<std::size_t>(stone)];
+    }
+
+    const Bitboard& operator[](Stone stone) const
+    {
+        assert(stone != Stone::NONE);
+        return boards_[static_cast<std::size_t>(stone)];
+    }
+
+    bool IsSlotEmpty(int idx) const
+    {
+        return !boards_[0][idx] && !boards_[1][idx];
+    }
+
+    Stone GetStone(int idx) const
+    {
+        if (boards_[0][idx]) { return Stone::BLACK; }
+        if (boards_[1][idx]) { return Stone::WHITE; }
+
+        return Stone::NONE;
+    }
+
+    void RemoveStone(int idx)
+    {
+        boards_[0].reset(idx);
+        boards_[1].reset(idx);
+    }
+
+    void SetStone(Stone stone, int idx)
+    {
+        assert(IsSlotEmpty(idx));
+        (*this)[stone].set(idx);
+    }
+
+    void ClearBoard()
+    {
+        boards_[0].reset();
+        boards_[1].reset();
+    }
 };
 
 
@@ -37,7 +88,7 @@ enum class Status : uint8_t
 class Snapshot
 {
 public:
-    std::array<Stone, BOARD_SIZE * BOARD_SIZE> grid_;
+    Occupancy occupancy_;
     int16_t ko_point_{-1};
     Stone turn_;
     bool pass_{false};
@@ -52,11 +103,14 @@ private:
     std::vector<Snapshot> history_;
     // board representation
     // ararys for keeping track of groups
-    std::array<Stone, BOARD_SIZE * BOARD_SIZE> grid_; // showing the occupancy
-    std::array<int, BOARD_SIZE * BOARD_SIZE> groups_; // grid showing each intersection group id. -1 means none.
-    std::array<int, BOARD_SIZE * BOARD_SIZE> liberties_; // array at index showing liberties of each group.
-    std::array<bool, BOARD_SIZE * BOARD_SIZE> seen_{};
+    std::array<int16_t, BOARD_SIZE * BOARD_SIZE> groups_; // grid showing each intersection group id. -1 means none.
+    std::array<int16_t, BOARD_SIZE * BOARD_SIZE> liberties_; // array at index showing liberties of each group.
+    Occupancy occupancy_;
+
+    std::bitset<BOARD_SIZE * BOARD_SIZE> seen_;
+
     std::vector<std::pair<int, int>> review_groups_; // group id, idx.
+
     int latest_group_{};
     int16_t ko_point_{-1};
 
@@ -109,9 +163,7 @@ private:
     void RemoveGroup(int idx, int group_id);
     void RemoveGroupRecurse(int idx, int group_id);
 
-    int AdjustLiberties(int idx);
-
-    [[nodiscard]] bool IsKo() const;
+    int AdjustLiberties(int idx, const NeighborGroups& neighbors);
 
     
 public:

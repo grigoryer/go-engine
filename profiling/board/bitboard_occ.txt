@@ -1,0 +1,37 @@
+12-28
+Use bitboards and global edge masks to identify legal placements with an empty neighbor. prev commit 5f699cc
+9x9 board, median of 5 runs per measurement
+
+
+500 iterations per search
+
+                           5f699cc       Current     Speedup
+Empty board               45.60 ms      32.30 ms       1.41x
+40 moves played           31.43 ms      26.64 ms       1.18x
+70 moves played           21.89 ms      18.65 ms       1.17x
+
+
+Simulations per second
+
+                           5f699cc       Current
+Empty board                 10,966        15,478
+Midgame                     15,910        18,769
+Late game                   22,841        26,803
+
+
+GetLegalMoves performance, 500,000 calls per run
+
+                           5f699cc       Current     Speedup
+Empty board               0.357 µs      0.114 µs       3.14x
+Midgame                   0.410 µs      0.140 µs       2.93x
+Late game                 0.226 µs      0.124 µs       1.83x
+
+
+Empty board search, 5,000 iterations
+
+                           5f699cc       Current
+Search time                0.462 s       0.325 s
+Simulations/sec             10,813        15,392
+
+Speedup: 1.42x
+Runtime reduction: 29.75%

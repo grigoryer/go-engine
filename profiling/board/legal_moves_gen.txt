@@ -1,0 +1,41 @@
+12-28
+Change legal move generation from make -> undo, to a shorter check before making the move.
+commit hash c17e7d7
+
+
+500 iterations per search 9x9 board, median of 5 runs.
+
+                    c17e7d7     5f699cc
+Empty board	        1,154 ms	44.96 ms	25.67x
+40 moves played	    797 ms	    31.15 ms	25.60x
+70 moves played	    529 ms	    21.51 ms	24.59x
+
+
+
+
+Simulations per second
+
+                    c17e7d7     5f699cc
+Empty board	        433	        11,122
+Midgame	            627	        16,050
+Late game	        945	        23,243
+
+
+
+GetLegalMoves performance
+
+                    c17e7d7     5f699cc
+Empty board	        3.98 µs	    0.350 µs	11.36x
+Midgame	            16.81 µs	0.391 µs	43.05x
+Late game	        9.14 µs	    0.219 µs	41.72x
+
+
+
+Empty board search 5k iterations
+
+                    c17e7d7     5f699cc  
+Search time	        11.027 s	0.491 s
+Simulations/sec	    453	        10,190
+
+Speedup: 22.47x
+Runtime reduction: 95.55%

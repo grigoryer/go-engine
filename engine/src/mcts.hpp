@@ -5,12 +5,10 @@
 #include <random>
 
 constexpr float SEARCH_BIAS = 1.414;
-constexpr int NODES_SEARCH = 1e6 / 2;
+constexpr int NODES_SEARCH = 100;
 
 // for now lets do 10 million nodes.
-constexpr size_t BUFFER_SIZE = (64 * NODES_SEARCH) + 1;
-
-
+constexpr size_t BUFFER_SIZE = 64 * (NODES_SEARCH + 1);
 
 
 static std::mt19937 rnd_gen{};

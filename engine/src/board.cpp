@@ -1,4 +1,3 @@
-
 #include "board.hpp"
 #include <cassert>
 #include <iomanip>
@@ -10,28 +9,28 @@ constexpr Stone OppositeStone(Stone stone)
     return static_cast<Stone>(static_cast<int>(stone) ^ 1);
 };
 
+
 Board::Board()
 {
-    grid_.fill(Stone::NONE);
+    occupancy_.ClearBoard();
     groups_.fill(-1);
     liberties_.fill(-1);
-    history_.push_back({grid_, ko_point_, turn_to_go_, pass_, game_finished_});
+    history_.push_back({occupancy_, ko_point_, turn_to_go_, pass_, game_finished_});
 }
 
 bool Board::IsSolo(int idx, Stone stone)
 {
-    int count{};
+    bool solo = true;
 
-    ForEachNeighbor(idx, [this, stone, &count](int index)
+    ForEachNeighbor(idx, [this, stone, &solo](int index)
     {
-        if (count > 1) { return; }
-        if (stone == grid_[index])
+        if (occupancy_[stone][index])
         {
-            count++;
+            solo = false;
         }
     });
 
-    return count == 0;
+    return solo;
 }
 
 // returns neighbor group id of new group or -1 if no neighbors
@@ -59,7 +58,7 @@ NeighborGroups Board::GetNeighborIds(int idx, Stone stone)
         
         result.ids[result.count++] = {id, index};
 
-        if (grid_[index] == stone && (result.min_id == -1 || id < result.min_id))
+        if (occupancy_[stone][index] && (result.min_id == -1 || id < result.min_id))
         {
             result.min_id = id;
         }
@@ -77,7 +76,7 @@ void Board::ReleaseMergedGroups(const NeighborGroups& neighbors, Stone stone)
         // Clear them from the list.
         for (const auto& [n_id, n_idx] : neighbors.ids)
         {
-            if (n_id != -1 && n_id != neighbors.min_id && grid_[n_idx] == stone)
+            if (n_id != -1 && n_id != neighbors.min_id && occupancy_[stone][n_idx])
             {
                 liberties_[n_id] = -1;
                 latest_group_ = std::min(latest_group_, static_cast<int>(n_id));
@@ -109,58 +108,51 @@ int Board::MergeGroups(int idx, int neighbor_id, Stone stone)
     groups_[idx] = group_id;
     liberties_[group_id] = 0;
 
-    seen_.fill(false);
+    seen_ = 0;
     RedoGroupLiberties(idx, group_id, stone);
 
     return group_id;
 }
 
-int Board::AdjustLiberties(int idx)
+int Board::AdjustLiberties(int idx, const NeighborGroups& neighbors)
 {
     int own_count{};
-    std::array<int, 4> seen_ids{-1, -1, -1, -1};
-    int count{};
 
-    ForEachNeighbor(idx, [this, &own_count, &seen_ids, &count](int index)
+    ForEachNeighbor(idx, [this, &own_count](int index)
     {
-        if (grid_[index] == Stone::NONE)
+        if (groups_[index] == -1)
         {
             ++own_count;
         }
-        else
-        {
-            int id = groups_[index];
-
-            if (std::find(seen_ids.begin(), seen_ids.end(), id) == seen_ids.end())
-            {
-                seen_ids[count++] = id;
-                --liberties_[id];
-            }
-        }
     });
+
+    for (int i = 0; i < neighbors.count; ++i)
+    {
+        --liberties_[neighbors.ids[i].first];
+    }
 
     return own_count;
 }
 
 void Board::RedoGroupLiberties(int idx, int group_id, Stone stone)
 {
-    ForEachNeighbor(idx, [this, group_id, stone](int idx)
+    ForEachNeighbor(idx, [this, group_id, stone](int neighbor_idx)
     {
-        if (seen_[idx])
+        if (seen_[neighbor_idx])
         {
             return;
         }
 
-        seen_[idx] = true;
+        seen_[neighbor_idx] = true;
 
-        if (grid_[idx] == Stone::NONE)
+        if (occupancy_.IsSlotEmpty(neighbor_idx))
         {
             ++liberties_[group_id];
         }
-        else if (grid_[idx] == stone)
+        else if (occupancy_[stone][neighbor_idx])
         {
-            groups_[idx] = group_id;
-            RedoGroupLiberties(idx, group_id, stone);
+            groups_[neighbor_idx] = group_id;
+            RedoGroupLiberties(neighbor_idx, group_id, stone);
         }
     });
 }
@@ -169,33 +161,35 @@ void Board::RemoveGroup(int idx, int group_id)
 {
     review_groups_.clear();
     groups_[idx] = -1;
-    grid_[idx] = Stone::NONE;
+    occupancy_.RemoveStone(idx);
 
     RemoveGroupRecurse(idx, group_id);
+
     liberties_[group_id] = -1;
     latest_group_ = std::min(latest_group_, group_id);
 
     for (const auto& [review_group_id, review_idx] : review_groups_)
     {
         liberties_[review_group_id] = 0;
-        seen_.fill(false);
-        RedoGroupLiberties(review_idx, review_group_id, grid_[review_idx]);
+        seen_.reset();
+        seen_.set(review_idx);
+        RedoGroupLiberties(review_idx, review_group_id,occupancy_.GetStone(review_idx) );
     }
 }
 
 void Board::RemoveGroupRecurse(int idx, int group_id)
 {
-    ForEachNeighbor(idx, [this, group_id](int idx)
+    ForEachNeighbor(idx, [this, group_id](int neighboor_idx)
     {
-        if (groups_[idx] == group_id)
+        if (groups_[neighboor_idx] == group_id)
         {
-            grid_[idx] = Stone::NONE;
-            groups_[idx] = -1;
-            RemoveGroupRecurse(idx, group_id);
+            occupancy_.RemoveStone(neighboor_idx);
+            groups_[neighboor_idx] = -1;
+            RemoveGroupRecurse(neighboor_idx, group_id);
         }
-        else if (groups_[idx] != -1) // if its another group that means it is the oponent group that needs ot be updateds.
+        else if (groups_[neighboor_idx] != -1) // if its another group that means it is the oponent group that needs ot be updateds.
         {
-            const auto id = static_cast<int>(groups_[idx]);
+            const auto id = static_cast<int>(groups_[neighboor_idx]);
 
             for (const auto& group : review_groups_)
             {
@@ -205,41 +199,43 @@ void Board::RemoveGroupRecurse(int idx, int group_id)
                 }
             }
 
-            review_groups_.emplace_back(id, idx);
+            review_groups_.emplace_back(id, neighboor_idx);
         }
     });
 }
 
 bool Board::IsLegal(int idx)
 {
-    assert(idx >= 0 && idx <= BOARD_SIZE * BOARD_SIZE);
+    assert(idx >= 0 && idx <= PASS_MOVE);
 
     if (game_finished_) { return false; }
     if (idx == PASS_MOVE) { return true; }
-    if ( grid_[idx] != Stone::NONE || idx == ko_point_) {return false; }    
+    if (!occupancy_.IsSlotEmpty(idx) || idx == ko_point_)
+    {
+        return false;
+    }
 
     bool legal_move = false;
 
-    const auto IsFree = [this, &legal_move](int neighbor_id)
+    ForEachNeighbor(idx, [this, &legal_move](int neighbor)
     {
-        auto stone = grid_[neighbor_id];
+        if (legal_move) { return; }
+
+        const Stone stone = occupancy_.GetStone(neighbor);
+
         if (stone == Stone::NONE)
         {
             legal_move = true;
-            return;
         }
-       
-        if (stone == turn_to_go_)
+        else if (stone == turn_to_go_)
         {
-            legal_move |= liberties_[groups_[neighbor_id]] >= 2;
+            legal_move = liberties_[groups_[neighbor]] >= 2;
         }
         else
         {
-            legal_move |= liberties_[groups_[neighbor_id]] == 1;
+            legal_move = liberties_[groups_[neighbor]] == 1;
         }
-    };
-
-    ForEachNeighbor(idx, IsFree);
+    });
 
     return legal_move;
 }
@@ -255,7 +251,7 @@ bool Board::MakeMove(int row, int col)
     
     if (row == PASS_MOVE || col == PASS_MOVE)
     {
-        return true;
+        return MakeMove(PASS_MOVE);
     }
      
     return MakeMove(GetIndex(row, col));
@@ -277,7 +273,7 @@ bool Board::MakeMove(int idx)
         ko_point_ = -1;
 
         turn_to_go_ = OppositeStone(stone);
-        history_.push_back({grid_, ko_point_, stone, pass_, game_finished_});
+        history_.push_back({occupancy_, ko_point_, stone, pass_, game_finished_});
         return true;
     }
     
@@ -286,11 +282,10 @@ bool Board::MakeMove(int idx)
     int group_id{};
 
     auto neighbors = GetNeighborIds(idx, stone);
-    int liberties_count = AdjustLiberties(idx);
+    int liberties_count = AdjustLiberties(idx, neighbors);
     
-    grid_[idx] = stone;
+    occupancy_.SetStone(turn_to_go_, idx);
     ReleaseMergedGroups(neighbors, stone);
-
 
     if (neighbors.min_id == -1) // no neighbors
     {
@@ -305,15 +300,14 @@ bool Board::MakeMove(int idx)
     {
         for (const auto& [g_id, n_idx] : neighbors.ids)
         {
-            if (g_id != -1 && liberties_[g_id] == 0 && grid_[n_idx] == OppositeStone(stone))
+            if (g_id != -1 && liberties_[g_id] == 0 && occupancy_[OppositeStone(stone)][n_idx])
             {
                 if (IsSolo(n_idx, OppositeStone(stone)))
                 {
                     captured_idx = n_idx;
                 }
 
-                captured_count++;
-
+                ++captured_count;
                 RemoveGroup(n_idx, g_id);
             }
         }
@@ -331,7 +325,7 @@ bool Board::MakeMove(int idx)
     pass_ = false;
     turn_to_go_ = OppositeStone(stone);
     
-    history_.push_back({grid_, ko_point_, stone, pass_, game_finished_});
+    history_.push_back({occupancy_, ko_point_, stone, pass_, game_finished_});
     return true;
 }
 
@@ -347,7 +341,7 @@ void Board::UndoMove()
     history_.pop_back();
     const auto& previous = history_.back();
 
-    grid_ = previous.grid_;
+    occupancy_ = previous.occupancy_;
     ko_point_ = previous.ko_point_;
     pass_ = previous.pass_;
     game_finished_ = previous.game_finished_;
@@ -363,81 +357,76 @@ void Board::UndoMove()
     liberties_.fill(-1);
     latest_group_ = 0;
 
-    for (int index = 0; index < grid_.size(); ++index)
+    for (int index = 0; index < BOARD_SIZE * BOARD_SIZE; ++index)
     {
-        if (grid_[index] == Stone::NONE || groups_[index] != -1)
+        if (occupancy_.IsSlotEmpty(index) || groups_[index] != -1)
         {
             continue;
         }
 
         const auto group_id = CreateGroup(index, 0);
-        seen_.fill(false);
-        seen_[index] = true;
-        RedoGroupLiberties(index, group_id, grid_[index]);
+        seen_.reset();
+        seen_.set(index);
+        RedoGroupLiberties(index, group_id, occupancy_.GetStone(index));
     }
 }
 
 // TODO(grigoryermizin): Add dead stone detection.
 float Board::Score(float komi)
 {
-    int black_area = 0;
-    int white_area = 0;
-    std::array<bool, BOARD_SIZE * BOARD_SIZE> visited{};
+    int black_area = static_cast<int>(occupancy_[Stone::BLACK].count());
+    int white_area = static_cast<int>(occupancy_[Stone::WHITE].count());
+
+    Bitboard visited{};
     std::array<int, BOARD_SIZE * BOARD_SIZE> region{};
 
-    for (int index = 0; index < grid_.size(); ++index)
+    for (int index = 0; index < BOARD_SIZE * BOARD_SIZE; ++index)
     {
-        if (grid_[index] == Stone::BLACK)
+        if (visited[index] || !occupancy_.IsSlotEmpty(index))
         {
-            ++black_area;
+            continue;
         }
-        else if (grid_[index] == Stone::WHITE)
-        {
-            ++white_area;
-        }
-        else if (!visited[index])
-        {
-            bool touches_black = false;
-            bool touches_white = false;
-            int region_size = 1;
 
-            region[0] = index;
-            visited[index] = true;
+        bool touches_black = false;
+        bool touches_white = false;
+        int region_size = 1;
 
-            for (int next = 0; next < region_size; ++next)
+        region[0] = index;
+        visited.set(index);
+
+        for (int next = 0; next < region_size; ++next)
+        {
+            ForEachNeighbor(region[next], [&](int neighbor)
             {
-                ForEachNeighbor(region[next], [&](int neighbor)
+                const Stone stone = occupancy_.GetStone(neighbor);
+
+                if (stone == Stone::BLACK)
                 {
-                    const Stone stone = grid_[neighbor];
+                    touches_black = true;
+                }
+                else if (stone == Stone::WHITE)
+                {
+                    touches_white = true;
+                }
+                else if (!visited[neighbor])
+                {
+                    visited.set(neighbor);
+                    region[region_size++] = neighbor;
+                }
+            });
+        }
 
-                    if (stone == Stone::BLACK)
-                    {
-                        touches_black = true;
-                    }
-                    else if (stone == Stone::WHITE)
-                    {
-                        touches_white = true;
-                    }
-                    else if (!visited[neighbor])
-                    {
-                        visited[neighbor] = true;
-                        region[region_size++] = neighbor;
-                    }
-                });
-            }
-
-            if (touches_black && !touches_white)
-            {
-                black_area += static_cast<int>(region_size);
-            }
-            else if (touches_white && !touches_black)
-            {
-                white_area += static_cast<int>(region_size);
-            }
+        if (touches_black && !touches_white)
+        {
+            black_area += region_size;
+        }
+        else if (touches_white && !touches_black)
+        {
+            white_area += region_size;
         }
     }
 
-    return (black_area - white_area - komi);
+    return black_area - white_area - komi;
 }
 
 bool Board::IsFinished() const
@@ -449,12 +438,20 @@ std::vector<int> Board::GetLegalMoves()
 {
     if (game_finished_){ return {}; }
 
+    // non occupied intersections
+    Bitboard empty = ~(occupancy_[Stone::BLACK] | occupancy_[Stone::WHITE]);
+
+    // checks empty north west south east, any node here that is empty has atleast one free location.
+    const Bitboard adjacent = (empty >> BOARD_SIZE) | (empty << BOARD_SIZE) | ((empty & ~LEFT_EDGE) >> 1) | ((empty & ~RIGHT_EDGE) << 1);
+    
     std::vector<int> moves;
-    moves.reserve(BOARD_SIZE * (BOARD_SIZE / 2));
+    moves.reserve(BOARD_SIZE * BOARD_SIZE + 1);
     
     for (int i{}; i < BOARD_SIZE * BOARD_SIZE; ++i)
     {
-        if (IsLegal(i))
+        // short circuit if its occupied.
+        // short circuit if its adjcent, if not double check it could be capture, or surronded by allies.
+        if (empty[i] && (adjacent[i] || IsLegal(i))) 
         {
             moves.push_back(i);
         }
@@ -540,7 +537,7 @@ void Board::PrintBoard() const
 
         for (int col = 0; col < BOARD_SIZE; ++col)
         {
-            Stone stone = grid_[row * BOARD_SIZE + col];
+            const Stone stone = occupancy_.GetStone(GetIndex(row, col));
 
             std::cout << (stone == Stone::BLACK ? 'X' :
                           stone == Stone::WHITE ? 'O' : '.') << ' ';
