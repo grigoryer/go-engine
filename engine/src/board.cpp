@@ -4,11 +4,6 @@
 #include <iostream>
 #include <algorithm>
 
-constexpr Stone OppositeStone(Stone stone)
-{
-    return static_cast<Stone>(static_cast<int>(stone) ^ 1);
-};
-
 
 Board::Board()
 {
@@ -459,6 +454,17 @@ MoveMask Board::GetLegalMoves()
     moves.set(PASS_MOVE);
     return moves;
 }
+
+
+void Board::PackBoard(float* output)
+{
+    occupancy_.PackOccupancy(turn_to_go_, output);
+    std::fill(output + (BOARD_AREA * 2), output + (BOARD_AREA * 3), turn_to_go_ == Stone::BLACK ? 1.0f : 0.0f);
+}
+
+
+
+
 
 
 

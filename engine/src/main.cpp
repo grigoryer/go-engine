@@ -6,11 +6,8 @@
 // #include "inference.cuh"
 
 
-
-
 void SelfPlay(MCTree& mcts);
 void HumanPlay(MCTree& mcts);
-
 
 
 int main(int argc, char* argv[])
@@ -19,7 +16,6 @@ int main(int argc, char* argv[])
 
     SelfPlay(mcts);
 }
-
 
 void SelfPlay(MCTree& mcts)
 {
@@ -37,7 +33,6 @@ void SelfPlay(MCTree& mcts)
 
     std::cout << "Final score: " << mcts.main_board_.Score(KOMI) << '\n';
 }
-
 
 void HumanPlay(MCTree& mcts)
 {

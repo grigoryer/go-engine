@@ -3,16 +3,16 @@
 #include <bitset>
 
 constexpr int NN_DEPTH = 32;
-constexpr int STEM_KERNEL_SIZE = 9;
-constexpr int KERNEL_SIZE = 5;
+constexpr int STEM_KERNEL_SIZE = 5;
+constexpr int KERNEL_SIZE = 3;
 constexpr int CHANNEL_COUNT = 16;
 constexpr int INPUT_CHANNELS = 3;
 constexpr int BOARD_SIZE = 9;
 constexpr int BOARD_AREA = BOARD_SIZE * BOARD_SIZE;
-constexpr int BATCH_SIZE = 256;
+constexpr int BATCH_SIZE = 1;
 constexpr int TILE_SIZE = 4;
 constexpr int COARSE_FACTOR = 4;
-constexpr float TEMP = 1;
+constexpr float TEMP = 0.95;
 
 
 using MoveMask = std::bitset<BOARD_AREA + 1>;

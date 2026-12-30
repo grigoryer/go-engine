@@ -1,7 +1,10 @@
+#include <cuda_runtime.h>
+#include <memory>
+#include <array>
+#include <utility>
+
 #include "global.hpp"
 #include "loader.hpp"
-#include "memory"
-#include "array"
 
 
 class Network
@@ -42,6 +45,30 @@ public:
         cudaMalloc(&buffer_b_, buffer_size);
         cudaMalloc(&buffer_c_, buffer_size);
     }
+
+    Network& operator=(Network&& other) noexcept
+    {
+        std::swap(weights_d_, other.weights_d_);
+        std::swap(buffer_a_, other.buffer_a_);
+        std::swap(buffer_b_, other.buffer_b_);
+        std::swap(buffer_c_, other.buffer_c_);
+        std::swap(sections_, other.sections_);
+        std::swap(value_output_, other.value_output_);
+        std::swap(policy_output_, other.policy_output_);
+
+        return *this;
+    }
+
+    Network(Network&& other) noexcept
+        : weights_d_(std::exchange(other.weights_d_, nullptr)),
+        sections_(std::move(other.sections_)),
+        buffer_a_(std::exchange(other.buffer_a_, nullptr)),
+        buffer_b_(std::exchange(other.buffer_b_, nullptr)),
+        buffer_c_(std::exchange(other.buffer_c_, nullptr)),
+        value_output_(std::move(other.value_output_)),
+        policy_output_(std::move(other.policy_output_))
+    { }
+
 
     ~Network()
     {

@@ -1,5 +1,6 @@
 
 #pragma once
+
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -17,6 +18,13 @@ enum class Stone : uint8_t
     WHITE,
     NONE
 };
+
+constexpr Stone OppositeStone(Stone stone)
+{
+    return static_cast<Stone>(static_cast<int>(stone) ^ 1);
+};
+
+
 
 class Occupancy
 {
@@ -65,6 +73,18 @@ public:
     {
         boards_[0].reset();
         boards_[1].reset();
+    }
+
+    void PackOccupancy(Stone turn_to_go, float* output)
+    {
+        auto idx = static_cast<std::size_t>(turn_to_go); 
+        auto enemy_idx = static_cast<std::size_t>(OppositeStone(turn_to_go));
+        
+        for (int i{}; i < BOARD_AREA; i++)
+        {
+            output[i] = boards_[idx][i] ? 1.0F : 0.0F;
+            output[i + BOARD_AREA] = boards_[enemy_idx][i] ? 1.0F : 0.0F;
+        }
     }
 };
 
@@ -165,8 +185,8 @@ private:
 
     int AdjustLiberties(int idx, const NeighborGroups& neighbors);
 
-    
 public:
+
     Stone turn_to_go_{Stone::BLACK};
 
     Board();
@@ -176,9 +196,11 @@ public:
     bool MakeMove(int row, int col);
     bool MakeMove(int idx);
     void UndoMove();
-    MoveMask GetLegalMoves();
-    
+    MoveMask GetLegalMoves(); 
     float Score(float komi);
+
+    void PackBoard(float* output);
+
     void PrintBoard() const;
     void PrintGroups() const;
     void PrintLiberties() const;
