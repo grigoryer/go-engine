@@ -3,6 +3,9 @@
 #include "mcts.hpp"
 #include <string_view>
 #include <iostream>
+#include <charconv>
+#include <cctype>
+#include <string>
 // #include "inference.cuh"
 
 
@@ -17,33 +20,53 @@ int main(int argc, char* argv[])
     SelfPlay(mcts);
 }
 
+
+constexpr std::string_view COLUMNS = "ABCDEFGHJKLMNOPQRST";
+
+std::string FormatMove(int move)
+{
+    if (move == PASS_MOVE)
+    {
+        return "pass";
+    }
+
+    return std::string(1, COLUMNS[move % BOARD_SIZE]) + std::to_string(BOARD_SIZE - move / BOARD_SIZE);
+}
+
 void SelfPlay(MCTree& mcts)
 {
     int turn = 1;
 
-    while (!mcts.main_board_.IsFinished())
+    while (!mcts.IsFinished())
     {
-        int move = mcts.Search();
-        mcts.main_board_.MakeMove(move);
+        const int move = mcts.Search();
 
-        std::cout << "Turn " << turn++ << " | Move: " << move << '\n';
-        mcts.main_board_.PrintBoard();
+        if (!mcts.MakeMove(move))
+        {
+            std::cerr << "Engine generated an illegal move\n";
+            return;
+        }
+
+        std::cout << "Turn " << turn++
+                  << " | Move: " << FormatMove(move) << '\n';
+
+        mcts.PrintBoard();
         std::cout << '\n';
     }
 
-    std::cout << "Final score: " << mcts.main_board_.Score(KOMI) << '\n';
+    std::cout << "Final score: " << mcts.Score() << '\n';
 }
+
 
 void HumanPlay(MCTree& mcts)
 {
-    constexpr std::string_view columns = "ABCDEFGHJKLMNOPQRST";
-
-    while (!mcts.main_board_.IsFinished())
+    while (!mcts.IsFinished())
     {
-        mcts.main_board_.PrintBoard();
+        mcts.PrintBoard();
 
         std::string input;
         std::cout << "Your move (Black): ";
+
         if (!(std::cin >> input)) { return; }
 
         int move = -1;
@@ -52,38 +75,44 @@ void HumanPlay(MCTree& mcts)
         {
             move = PASS_MOVE;
         }
-        else if (input.size() == 2)
+        else if (input.size() >= 2 && input.size() <= 3)
         {
-            auto col = columns.find(input[0]);
-            int row = BOARD_SIZE - (input[1] - '0');
+            const auto col = COLUMNS.find(
+                std::toupper(static_cast<unsigned char>(input[0]))
+            );
 
-            if (col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE)
+            int number{};
+            const auto* begin = input.data() + 1;
+            const auto* end = input.data() + input.size();
+
+            auto [ptr, ec] = std::from_chars(begin, end, number);
+
+            if (ec == std::errc{} && ptr == end &&
+                col < BOARD_SIZE && number >= 1 && number <= BOARD_SIZE)
             {
-                move = row * BOARD_SIZE + col;
+                move = (BOARD_SIZE - number) * BOARD_SIZE + col;
             }
         }
 
-        if (move == -1 || !mcts.main_board_.MakeMove(move))
+        if (move == -1 || !mcts.MakeMove(move))
         {
             std::cout << "Illegal move\n";
             continue;
         }
 
-        if (mcts.main_board_.IsFinished()) { break; } 
+        if (mcts.IsFinished()) { break; }
 
-        int response = mcts.Search();
-        mcts.main_board_.MakeMove(response);
+        const int response = mcts.Search();
 
-        if (response == PASS_MOVE)
+        if (!mcts.MakeMove(response))
         {
-            std::cout << "White passes\n";
+            std::cerr << "Engine generated an illegal move\n";
+            return;
         }
-        else
-        {
-            std::cout << "White plays: " << columns[response % BOARD_SIZE] << BOARD_SIZE - response / BOARD_SIZE << '\n';
-        }
+
+        std::cout << "White plays: " << FormatMove(response) << '\n';
     }
 
-    mcts.main_board_.PrintBoard();
-    std::cout << "Final score: " << mcts.main_board_.Score(KOMI) << '\n';
+    mcts.PrintBoard();
+    std::cout << "Final score: " << mcts.Score() << '\n';
 }

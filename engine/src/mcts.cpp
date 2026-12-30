@@ -51,9 +51,6 @@ float MCTree::Rollout()
         return (rollout_score <= 0 ? (rollout_score == 0 ? 0.0F : -1.0F) : 1.0F);
     }
 
-    AddBoard();
-    RunForward();
-
     return go_nn_.value_output_[0] * (working_board_.turn_to_go_ == Stone::BLACK ? 1 : -1);
 }
 
@@ -92,9 +89,7 @@ MCNode* MCTree::Selection(MCNode* node)
 
             denom += policy_output_[move];
 
-            auto* new_node = new (next_node_) MCNode(node, policy_output_[move], move);
-            next_node_++;
-            node->children_.push_back(new_node);
+            node->children_.push_back(AllocateNode(node, policy_output_[move], move));
         }
         
         if (denom != 0.0F)
@@ -173,11 +168,6 @@ int MCTree::Search()
     if (main_board_.IsFinished()) { return -1; }
     
     working_board_ = main_board_;
-
-    next_node_ = static_cast<MCNode*>(buffer_ptr_);
-    root_ = new (next_node_) MCNode(nullptr, 0.0F);
-    
-    next_node_++;
     
     for (int i{}; i < NODES_SEARCH; i++)
     {
@@ -199,17 +189,6 @@ int MCTree::Search()
     }
 
     PrintTree(1, 100);
-
-    auto* cur_node = static_cast<MCNode*>(buffer_ptr_);
-
-    while (cur_node < next_node_)
-    {
-        cur_node->~MCNode();
-        cur_node++;
-    }
-
-    root_ = nullptr;
-
     return best_move;
 }
 
@@ -217,7 +196,7 @@ int MCTree::Search()
 void MCTree::AddBoard()
 {
     working_board_.PackBoard(next_board_);
-    next_board_++;
+    next_board_ += INPUT_CHANNELS * BOARD_AREA;
 }
 
 void MCTree::RunForward()
@@ -226,14 +205,72 @@ void MCTree::RunForward()
     next_board_ = batch_ptr_;
 }
 
+MCNode* MCTree::AllocateNode(MCNode* parent, float policy_score, int move)
+{
+    // free list is filled just add to the next slot.
+    if (free_list_.next_free_ == nullptr)
+    {
+        return (new (next_node_++) MCNode(parent, policy_score, move));
+    }
 
+    auto* slot = free_list_.next_free_;
+    free_list_.next_free_ = free_list_.next_free_->next_free_; 
 
+    return (new (slot) MCNode(parent, policy_score, move)); 
+}
 
+void MCTree::RecycleNode(MCNode* node)
+{
+    for (auto* child : node->children_)
+    {
+        RecycleNode(child);
+    }
 
+    node->~MCNode();
 
+    free_list_.next_free_ = new (node) FreeNode{free_list_.next_free_};
+}
 
+bool MCTree::MakeMove(int move)
+{
+    if (!main_board_.MakeMove(move))
+    {
+        return false;
+    }
+        
 
+    MCNode* new_root = nullptr;
 
+    for (auto* child : root_->children_)
+    {
+        if (child->parent_move_ != move)
+        {
+            RecycleNode(child);
+        }
+        else 
+        {
+            new_root = child;
+        }
+    }
+    
+    auto* temp = root_;
+    root_ = new_root;
+
+    if (root_ != nullptr)
+    {
+        root_->parent_ = nullptr;
+    }
+
+    temp->children_.clear();
+    RecycleNode(temp);
+
+    if (root_ == nullptr)
+    {
+        root_ = AllocateNode(nullptr, 1.0F, -1);
+    }
+
+    return true;
+};
 
 
 

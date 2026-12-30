@@ -3,7 +3,6 @@
 #include <array>
 #include "global.hpp"
 #include <cstddef>  // std::byte, std::to_integer
-#include <iomanip>  // std::hex
 #include <string>
 #include <memory>
 #include <optional>
