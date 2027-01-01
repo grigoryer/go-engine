@@ -9,51 +9,61 @@
 MCNode::MCNode(MCNode* parent, float policy_score, int move = -1) : parent_(parent), prior_(policy_score), parent_move_(move)
 { }
 
-int RandomMove(const MoveMask& moves)
+void HandleSelectMiss(MCNode* node)
 {
-    assert(moves.any());
-
-    int idx = move_dist(rnd_gen);
-
-    while (!moves[idx])
+    while (node != nullptr)
     {
-        idx = move_dist(rnd_gen);
+        node->virtual_visits_--;
+        node = node->parent_;
     }
-
-    return idx;
 }
 
-
-float MCTree::Rollout()
+void Backprop(MCNode* node, float score)
 {
-    // rollout, play random moves until terminal.
-    // terminal would be reach when two players do pass in a row, so we are gambling.
-    // enough rollouts should give us an accurate understanding of the position.
+    node->pending_inference_ = false;
     
-    // Make a copy of the board, rollout it and discard it skipping the potentially 150 undos.
-    // make a lightweight version of the board, for rollouts without any history updates
-    
-    // old implementation
-    // while (!working_board_.IsFinished())    
-    // {
-    //     const auto moves = working_board_.GetLegalMoves();
-    //     const int move = RandomMove(moves);
+    while (node != nullptr)
+    {
+        node->virtual_visits_--;
+        node->visits_++;
+        node->score_ += score;
 
-    //     working_board_.MakeMove(move); // random moves
-    // }
-
-    // auto rollout_score = working_board_.Score(KOMI);
-    // float winner = (rollout_score <= 0 ? (rollout_score == 0 ? 0.0F : -1.0F) : 1.0F);
-
-    if (working_board_.IsFinished()) 
-    { 
-        auto rollout_score = working_board_.Score(KOMI);
-        return (rollout_score <= 0 ? (rollout_score == 0 ? 0.0F : -1.0F) : 1.0F);
+        node = node->parent_;
     }
-
-    return go_nn_.value_output_[0] * (working_board_.turn_to_go_ == Stone::BLACK ? 1 : -1);
 }
 
+
+void MCTree::ScoreChildren(const int board_id)
+{
+    auto* node = batched_nodes_[board_id];
+
+    const float* policy = go_nn_.policy_output_.data() + board_id * (BOARD_AREA + 1);
+
+    float denom{};
+
+    for (auto* child : node->children_)
+    {
+        child->prior_ = policy[child->parent_move_];
+        denom += child->prior_;
+    }
+
+    if (denom != 0.0F)
+    {
+        for (auto* child : node->children_)
+        {
+            child->prior_ /= denom;
+        }
+    }
+    else
+    {
+        const float uniform = 1.0F / node->children_.size();
+
+        for (auto* child : node->children_)
+        {
+            child->prior_ = uniform;
+        }
+    }
+}
 
 
 
@@ -68,50 +78,35 @@ float MCTree::Rollout()
 // working board should be at the rollout node when this ends.
 MCNode* MCTree::Selection(MCNode* node)
 {
+    if (node->pending_inference_)
+    {
+        HandleSelectMiss(node->parent_);
+        return nullptr;
+    }
+
     // terminal node we can just return early.
+    node->virtual_visits_++;
     if (working_board_.IsFinished()) { return node; }
 
-    // node is unexplored, pass is always available so empty children means unexplored.
+    // increase virtual visists, on path
+
+    // node is unexplored leaf node, pass is always available so empty children means unexplored.
+    // we will be unrolling this one, so set curretn node to pending.
     if (node->children_.empty())
     {
-        AddBoard();
-        RunForward();
-        // generate legal moves.
-        MoveMask legal_moves = working_board_.GetLegalMoves();
-        node->children_.reserve(legal_moves.count());
+        const auto moves = working_board_.GetLegalMoves();
 
-        float* policy_output_ = go_nn_.policy_output_.data();
-        float denom{0.0F};
+        node->children_.reserve(moves.count());
 
         for (int move{}; move <= BOARD_AREA; move++)
         {
-            if (!legal_moves[move]) { continue; }
+            if (!moves[move]) { continue; }
 
-            denom += policy_output_[move];
-
-            node->children_.push_back(AllocateNode(node, policy_output_[move], move));
-        }
-        
-        if (denom != 0.0F)
-        {
-            for (auto* child : node->children_)
-            {
-                child->prior_ /= denom;
-            }
-        }
-        else // should be uncommon, if our network is terrible.
-        {
-            float score = 1.0F / node->children_.size();
-            for (auto* child : node->children_)
-            {
-                child->prior_ = score;
-            }
+            node->children_.push_back(AllocateNode(node, 0.0F, move));
         }
 
         return node;
     }
-
-    // select new node for exploration.
 
     // actual calculation
     float best_score = std::numeric_limits<float>::lowest();
@@ -119,14 +114,17 @@ MCNode* MCTree::Selection(MCNode* node)
     
     // turn to go, if parent is black then the reward should not change, if white it should
     const int side_multi = working_board_.turn_to_go_ == Stone::BLACK ? 1 : -1;
-    const float parent_visits = std::sqrt(node->visits_);
+    const float parent_visits = std::sqrt(node->visits_ + node->virtual_visits_);
 
     for (auto* child : node->children_)
     {
-        float exploit = child->visits_  ? (child->score_ * side_multi) / child->visits_ : 0.0F;
+        if (child->pending_inference_) { continue; } // skip leaf nodes that are already in queue.
+
+        const float visits = child->visits_ + child->virtual_visits_;
+        const float exploit = visits > 0 ? (child->score_ * side_multi - child->virtual_visits_) / visits : 0.0F;
 
         // added PUCT, using policy netowrk as a exploration score.
-        float explore = (SEARCH_BIAS * child->prior_ * (parent_visits / (1 + child->visits_)));
+        float explore = (SEARCH_BIAS * child->prior_ * (parent_visits / (1 + visits)));
         float score = exploit + explore;
 
         // std::cout << exploit << " " << explore << " " << best_score << "\n";
@@ -137,7 +135,12 @@ MCNode* MCTree::Selection(MCNode* node)
         }
     }
 
-    assert(next_node != nullptr);
+    if (next_node == nullptr) 
+    { 
+        HandleSelectMiss(node);
+        return nullptr; 
+    }
+
     working_board_.MakeMove(next_node->parent_move_);
 
     return Selection(next_node);
@@ -147,19 +150,42 @@ MCNode* MCTree::Selection(MCNode* node)
 
 void MCTree::Iteration()
 {
-    working_board_ = main_board_;
-    // search for the next node to explore
-    auto* cur_node = Selection(root_);
-
-    // Back prop, update the score and visists.
-    float result = Rollout(); // rolls out the position working_board_ is currently at.
-    
-    while (cur_node != nullptr)
+    for (int i{}; i < BATCH_SIZE; i++)
     {
-        cur_node->visits_ += 1;
-        cur_node->score_ += result;
-        cur_node = cur_node->parent_;
+        working_board_ = main_board_;
+        auto* cur_node = Selection(root_);
+
+        // pat returned null. do inference now.
+        if (cur_node == nullptr) { break; }
+
+        if (working_board_.IsFinished())
+        {
+            const float score = working_board_.Score(KOMI);
+            Backprop(cur_node, (score > 0) - (score < 0));
+            continue;
+        }
+
+        cur_node->pending_inference_ = true;
+        AddBoard();
+        batched_nodes_.push_back(cur_node);
+        black_to_go_.push_back(working_board_.turn_to_go_ == Stone::BLACK);
     }
+
+    if (batched_nodes_.empty()) { return; }
+
+    RunForward();
+
+
+    for (size_t i{}; i < batched_nodes_.size(); i++)
+    {
+        const float score = go_nn_.value_output_[i] * (black_to_go_[i] ? 1 : -1);
+
+        ScoreChildren(i);
+        Backprop(batched_nodes_[i], score);
+    }
+
+    batched_nodes_.clear();
+    black_to_go_.clear();
 }
 
 
@@ -167,9 +193,8 @@ int MCTree::Search()
 {
     if (main_board_.IsFinished()) { return -1; }
     
-    working_board_ = main_board_;
     
-    for (int i{}; i < NODES_SEARCH; i++)
+    for (int i{}; i < NODES_SEARCH / BATCH_SIZE; i++)
     {
         Iteration();
     }
@@ -210,6 +235,12 @@ MCNode* MCTree::AllocateNode(MCNode* parent, float policy_score, int move)
     // free list is filled just add to the next slot.
     if (free_list_.next_free_ == nullptr)
     {
+        if (next_node_ >= static_cast<MCNode*>(buffer_ptr_) + NODE_CAPACITY)
+        {
+            std::cerr << "NODE BUFFER OVERFLOW\n";
+            std::abort();
+        }
+        
         return (new (next_node_++) MCNode(parent, policy_score, move));
     }
 
@@ -237,7 +268,6 @@ bool MCTree::MakeMove(int move)
     {
         return false;
     }
-        
 
     MCNode* new_root = nullptr;
 
@@ -278,6 +308,11 @@ void MCTree::PrintTree(int max_depth, int min_visits)
 {
     if (!root_)
         return;
+
+    std::cout << "Arena consumed: "
+    << next_node_ - static_cast<MCNode*>(buffer_ptr_)
+    << " / " << NODE_CAPACITY
+    << std::endl;
 
     const char* GREEN  = "\033[32m";
     const char* RED    = "\033[31m";

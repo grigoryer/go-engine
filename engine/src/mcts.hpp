@@ -5,7 +5,7 @@
 #include "inference.cuh"
 
 constexpr float SEARCH_BIAS = 1.414;
-constexpr int NODES_SEARCH = 1000;
+constexpr int NODES_SEARCH = 30000;
 
 // for now lets do 10 million nodes.
 
@@ -19,9 +19,11 @@ public:
     std::vector<MCNode*> children_;
     MCNode* parent_{nullptr};
     float prior_{};
-    float score_{}; // abosulte, negative = white, positive = black.
+    float score_{}; // abosultie, negative = white, positive = black.
     uint32_t visits_{};
+    uint32_t virtual_visits_{};
     int16_t parent_move_{}; // index that parent took to get here.
+    bool pending_inference_{false};
 
     MCNode(MCNode* parent, float policy_score, int move);
 };
@@ -34,7 +36,7 @@ struct FreeNode
 static_assert(sizeof(FreeNode) <= sizeof(MCNode), "Invalid Freenode size");
 
 
-constexpr size_t NODE_CAPACITY = 1'000'000;
+constexpr size_t NODE_CAPACITY = 30'000'000;
 constexpr size_t BUFFER_SIZE = sizeof(MCNode) * NODE_CAPACITY;
 
 // Tree, handles the
@@ -45,6 +47,10 @@ constexpr size_t BUFFER_SIZE = sizeof(MCNode) * NODE_CAPACITY;
 class MCTree
 {
     Network go_nn_;
+
+    std::vector<MCNode*> batched_nodes_;
+    std::vector<bool> black_to_go_;
+
     float* batch_ptr_{nullptr};
     float* next_board_{nullptr};
     FreeNode free_list_{nullptr};
@@ -62,6 +68,7 @@ class MCTree
 
     void AddBoard(); // helpers, manage pointers of the batches.
     void RunForward();
+    void ScoreChildren(const int board_id);
 
     MCNode* AllocateNode(MCNode* parent, float policy_score, int move);
     void RecycleNode(MCNode* node);

@@ -17,7 +17,7 @@ int main(int argc, char* argv[])
 {
     MCTree mcts{};
 
-    SelfPlay(mcts);
+    HumanPlay(mcts);
 }
 
 
