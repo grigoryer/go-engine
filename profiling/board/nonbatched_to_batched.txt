@@ -1,0 +1,31 @@
+One run per configuration. After one warmup move, each build replayed the same 8 opening moves. 
+Timing includes search and move application. All runs completed 2,048 visits per move, 16,384 visits in total.
+
+
+Commit comparison, batch size 1
+
+                        3d213dd       aa32a60
+Time per move           4,969.47 ms   4,958.79 ms
+Simulations/sec         412.1         413.0
+
+Throughput from non batched to batch 1 stayed the same.
+
+
+
+Batch size comparison, aa32a60
+
+                      Time per move   Simulations/sec   Speedup vs batch 1
+Batch 1                 4,958.79 ms             413.0                1.00x
+Batch 32                  203.09 ms          10,084.3               24.42x
+Batch 512                  96.84 ms          21,148.1               51.21x
+
+
+Overall comparison, non-batched vs batched MCTS commits
+                           3d213dd       aa32a60
+Batch size                       1           512
+Total simulations           16,384        16,384
+Time per move          4,969.47 ms      96.84 ms
+Simulations/sec              412.1      21,148.1
+
+Speedup: 51.32x
+Runtime reduction: 98.05%

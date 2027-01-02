@@ -193,8 +193,9 @@ int MCTree::Search()
 {
     if (main_board_.IsFinished()) { return -1; }
     
-    
-    for (int i{}; i < NODES_SEARCH / BATCH_SIZE; i++)
+    const auto initial_visits = root_->visits_;
+
+    while (root_->visits_ - initial_visits < NODES_SEARCH)
     {
         Iteration();
     }

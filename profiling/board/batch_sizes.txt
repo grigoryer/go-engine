@@ -1,0 +1,41 @@
+01-01
+Batched MCTS performance comparison with virtual loss.
+Search budget based on completed root visits, accounting for tree reuse.
+
+9x9 board, 16 hidden channels, 32 residual blocks.
+NVCC, C++17, -O3 -DNDEBUG -arch=native.
+Median of 5 runs per measurement.
+8 matched opening moves, 2,048 requested simulations per move.
+Includes selection, expansion, inference, backpropagation and tree pruning.
+
+
+MCTS performance by batch size
+
+Batch     Visits    Completed     Visits/sec     Time/move     Speedup
+    1     16,384      100.00%         410.06    4994.374 ms      1.00x
+   16     16,384      100.00%       5,542.63     369.500 ms     13.52x
+   32     16,384      100.00%      10,202.82     200.729 ms     24.88x
+   64     16,384      100.00%      14,337.10     142.846 ms     34.96x
+  128     16,384      100.00%      17,654.65     116.003 ms     43.05x
+  256     16,384      100.00%      19,881.81     103.009 ms     48.48x
+  512     16,384      100.00%      21,515.72      95.186 ms     52.47x
+ 1024     16,384      100.00%      22,374.96      91.531 ms     54.56x
+ 2048     22,275      135.96%      20,788.76     133.937 ms     50.70x
+
+
+Overall comparison, 2,048 simulations per move
+
+                          Batch 1       Batch 1024
+Total simulations          16,384           16,384
+Time per move         4994.374 ms        91.531 ms
+Simulations/sec            410.06        22,374.96
+
+Speedup: 54.56x
+Runtime reduction: 98.17%
+
+
+Observations
+
+Peak throughput at batch size 1024.
+Diminishing throughput improvements beyond batch size 128.
+Batch size 2048 exceeded the requested simulation budget by 35.96% because the final batch was not limited to the remaining visits.
